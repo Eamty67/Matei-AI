@@ -3,9 +3,6 @@ package ro.atenaai
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.provider.ContactsContract
 import android.provider.Settings
@@ -83,18 +80,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val prefs by lazy { getSharedPreferences("atena_private", MODE_PRIVATE) }
     private val model = "openai/gpt-oss-20b"
     private val history = mutableListOf<JSONObject>()
-    private var wakeReceiverRegistered = false
-    private val wakeWordReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action != AtenaService.ACTION_WAKEWORD || !conversationActive) return
-            standbyMode = false
-            prefs.edit().putBoolean("standby_mode", false).apply()
-            status.text = "Atena detectată. Sunt aici și te ascult."
-            val command = intent.getStringExtra(AtenaService.EXTRA_SPOKEN).orEmpty().trim()
-            try { ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, AtenaService::class.java).setAction(AtenaService.ACTION_ACTIVE)) } catch (_: Exception) {}
-            if (command.isNotBlank()) { question.setText(command); sendQuestion() } else speak("Sunt aici. Te ascult.")
-        }
-    }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,13 +87,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         // Rezervă zona barelor Android; controalele nu vor mai ajunge sub bara de navigare.
         tts = TextToSpeech(this, this)
         requestRuntimePermissions()
-        try { ContextCompat.startForegroundService(this, Intent(this, AtenaService::class.java)) } catch (_: Exception) {}
         conversationActive = prefs.getBoolean("conversation_active", false)
         standbyMode = prefs.getBoolean("standby_mode", false)
         buildScreen()
-        val wakeFilter = IntentFilter(AtenaService.ACTION_WAKEWORD)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(wakeWordReceiver, wakeFilter, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(wakeWordReceiver, wakeFilter)
-        wakeReceiverRegistered = true
         loadConversationHistory()
         if (conversationActive) {
             listenButton.contentDescription = "Oprește conversația"
@@ -1415,7 +1396,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             val now = java.text.SimpleDateFormat("HH:mm", Locale("ro", "RO")).format(java.util.Date())
             val reply = "Este ora $now."
             question.setText("")
-            append("Tu: $prompt\\n\\nMatei: $reply\\n")
+            append("Tu: $prompt\n\nMatei: $reply\n")
             speak(reply)
             resetStandbyTimer()
             return
@@ -1826,6 +1807,21 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == AtenaService.ACTION_WAKEWORD && conversationActive) {
+            standbyMode = false
+            prefs.edit().putBoolean("standby_mode", false).apply()
+            status.text = "Atena detectată. Sunt aici și te ascult."
+            val command = intent.getStringExtra(AtenaService.EXTRA_SPOKEN).orEmpty().trim()
+            if (command.isNotBlank()) {
+                question.setText(command)
+                sendQuestion()
+            } else speak("Sunt aici. Te ascult.")
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         val sendResult = prefs.getString("matei_send_result", null)
@@ -1845,10 +1841,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         // Păstrăm sesiunea; serviciul de fundal gestionează cuvântul Atena în standby.
         mainHandler.removeCallbacksAndMessages(null)
-        if (wakeReceiverRegistered) {
-            try { unregisterReceiver(wakeWordReceiver) } catch (_: Exception) {}
-            wakeReceiverRegistered = false
-        }
         try { speechRecognizer?.destroy() } catch (_: Exception) {}
         speechRecognizer = null
         scope.cancel()
