@@ -517,9 +517,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             val item = items.optJSONObject(i) ?: continue
             val app = item.optString("app", "o aplicație")
             val title = item.optString("title", "expeditor necunoscut")
-            val body = item.optString("text", "")
+            val isGmail = item.optString("package") == "com.google.android.gm" || app.contains("gmail", ignoreCase = true)
+            val body = if (isGmail) "" else item.optString("text", "")
             val detail = listOf(title, body).filter { it.isNotBlank() }.distinct().joinToString(". ")
-            lines.add("$app, de la $title: ${detail.ifBlank { "conținutul nu este disponibil în notificare" }}")
+            lines.add(if (isGmail) "E-mail nou în Gmail, de la $title." else "$app, de la $title: ${detail.ifBlank { "conținutul nu este disponibil în notificare" }}")
             item.optString("key").takeIf { it.isNotBlank() }?.let { keys.add(it) }
         }
         notificationKeysAfterSpeech = keys
@@ -532,53 +533,29 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val prefs = getSharedPreferences("atena_notifications", MODE_PRIVATE)
         val items = try { JSONArray(prefs.getString("pending", "[]")) } catch (_: Exception) { JSONArray() }
         if (items.length() == 0) {
-            val gmailPrefs = getSharedPreferences("atena_private", MODE_PRIVATE)
-            val visibleAt = gmailPrefs.getLong("matei_gmail_visible_at", 0L)
-            val visibleText = gmailPrefs.getString("matei_gmail_visible_text", "").orEmpty()
-            if (visibleText.isNotBlank() && System.currentTimeMillis() - visibleAt < 10 * 60 * 1000L) {
-                val reply = "E-mailul deschis în Gmail. $visibleText"
-                append("\\nMatei: $reply\\n")
-                speak(reply)
-                return
-            }
-            val reply = if (isNotificationListenerEnabled()) "Nu am niciun mesaj nou în așteptare. Dacă ai deschis e-mailul în Gmail, lasă mesajul afișat și spune «citește-l»." else "Accesul la notificări este dezactivat. Activează ACCES LA NOTIFICĂRI pentru Matei în setările Android."
+            val reply = if (isNotificationListenerEnabled()) "Nu ai notificări noi în așteptare." else "Accesul la notificări este dezactivat. Activează ACCES LA NOTIFICĂRI pentru Matei în setările Android."
             append("\\nMatei: $reply\\n")
             speak(reply)
             return
         }
         val item = items.optJSONObject(items.length() - 1)
-        if (item == null) { speak("Nu pot identifica mesajul."); return }
+        if (item == null) { speak("Nu pot identifica notificarea."); return }
         val app = item.optString("app", "aplicație")
         val sender = item.optString("title", "expeditor necunoscut")
-        var body = item.optString("text", "")
         val isGmail = item.optString("package") == "com.google.android.gm" ||
             app.contains("gmail", ignoreCase = true)
-        if (isGmail) {
-            val gmailPrefs = getSharedPreferences("atena_private", MODE_PRIVATE)
-            val visibleAt = gmailPrefs.getLong("matei_gmail_visible_at", 0L)
-            val visibleText = gmailPrefs.getString("matei_gmail_visible_text", "").orEmpty()
-            // Conținutul este preluat numai din mesajul Gmail afișat efectiv pe ecran,
-            // prin serviciul Accessibility activat explicit de utilizator.
-            if (visibleText.isNotBlank() && System.currentTimeMillis() - visibleAt < 10 * 60 * 1000L) {
-                body = visibleText
-            } else {
-                val reply = "Am detectat e-mailul de la $sender, dar notificarea Gmail nu conține mesajul complet. Deschide e-mailul în Gmail, lasă-l afișat pe ecran și spune din nou: citește e-mailul."
-                notificationKeysAfterSpeech = emptySet()
-                append("\\nMatei: $reply\\n")
-                speak(reply)
-                return
-            }
-        }
-        val reply = if (body.isBlank() || body == sender) {
+        val body = item.optString("text", "")
+        val reply = if (isGmail) {
+            "Ai primit un e-mail în Gmail de la $sender. Deschide Gmail pentru a-l citi."
+        } else if (body.isBlank() || body == sender) {
             "Notificare de la $sender în $app. Android nu a transmis conținutul mesajului în notificare."
         } else {
-            if (isGmail) "E-mail de la $sender. $body" else "Mesaj de la $sender în $app. $body"
+            "Mesaj de la $sender în $app. $body"
         }
         notificationKeysAfterSpeech = item.optString("key").takeIf { it.isNotBlank() }?.let { setOf(it) } ?: emptySet()
         append("\\nMatei: $reply\\n")
         speak(reply)
     }
-
 
     private fun logDiagnostic(message: String) {
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", Locale("ro", "RO")).format(java.util.Date())
