@@ -14,7 +14,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 class MateiAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile private var activeInstance: MateiAccessibilityService? = null
-        fun lockScreen(): Boolean = activeInstance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
+        fun lockScreen(): Boolean = activeInstance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) == true
     }
     override fun onServiceConnected() {
         super.onServiceConnected()
