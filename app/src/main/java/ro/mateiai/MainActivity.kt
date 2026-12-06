@@ -465,6 +465,32 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         return enabled.split(':').any { it.contains("MateiAccessibilityService", ignoreCase = true) }
     }
 
+    private fun normalizeMessageCommand(value: String): String =
+        value.lowercase(Locale("ro", "RO"))
+            .replace("ă", "a").replace("â", "a").replace("î", "i")
+            .replace("ș", "s").replace("ş", "s").replace("ț", "t").replace("ţ", "t")
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+
+    private fun isDeferredReadRequest(value: String): Boolean {
+        val n = normalizeMessageCommand(value)
+        val asksRead = n.contains("citeste") || n.contains("citeste mi") || n.contains("citeste mesajele")
+        val asksDeferred = n.contains("amanat") || n.contains("amanate") ||
+            n.contains("mai tarziu") || n.contains("notificarile") || n.contains("mesajele amanate")
+        return asksRead && asksDeferred
+    }
+
+    private fun isLatestReadRequest(value: String): Boolean {
+        val n = normalizeMessageCommand(value)
+        if (isDeferredReadRequest(value)) return false
+        return n == "citeste" || n == "citeste acum" || n == "citesc acum" ||
+            n == "acum" || n.contains("citeste mesaj") || n.contains("citeste mi mesaj") ||
+            n.contains("cine ti a trimis") || n.contains("cine mi a trimis") ||
+            n.contains("de la cine") && (n.contains("mesaj") || n.contains("scris")) ||
+            n.contains("cine mi a scris") || n.contains("cine ti a scris") ||
+            n.contains("cine este expeditorul")
+    }
+
     private fun readDeferredNotifications() {
         val raw = getSharedPreferences("atena_notifications", MODE_PRIVATE).getString("pending", "[]") ?: "[]"
         val items = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
@@ -1264,30 +1290,22 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val key = apiKey()
         if (prompt.isBlank() || requestBusy) return
         mainHandler.removeCallbacks(standbyRunnable)
-        val normalized = prompt.lowercase(Locale("ro", "RO"))
+        val normalized = normalizeMessageCommand(prompt)
         if (isStandbyCommand(prompt)) {
             question.setText("")
             append("Tu: $prompt\\n")
             enterStandbyNow()
             return
         }
-        val asksDeferred = (normalized.contains("citește") || normalized.contains("citeste") || normalized.contains("citește-mi") || normalized.contains("citeste-mi")) &&
-            (normalized.contains("amânat") || normalized.contains("amanat") || normalized.contains("amânate") || normalized.contains("amanate") || normalized.contains("notific") || normalized.contains("mesajele"))
-        val confirmsRead = (normalized.contains("citește acum") || normalized.contains("citeste acum") ||
-            normalized.contains("citesc acum") || normalized.contains("da, citesc") || normalized == "citesc" ||
-            normalized.contains("da citește") || normalized.contains("da citeste") ||
-            normalized == "citește" || normalized == "citeste" || normalized == "acum" ||
-            normalized.contains("citește mesaj") || normalized.contains("citeste mesaj") ||
-            normalized.contains("citește-l") || normalized.contains("citeste-l"))
         if (handlePendingCallConfirmation(prompt)) { question.setText(""); append("Tu: $prompt\\n"); return }
         if (handlePendingMessageConfirmation(prompt)) { question.setText(""); append("Tu: $prompt\\n"); return }
-        if (asksDeferred) {
+        if (isDeferredReadRequest(prompt)) {
             question.setText("")
             append("Tu: $prompt\\n")
             readDeferredNotifications()
             return
         }
-        if (confirmsRead && !normalized.contains("amânat") && !normalized.contains("amanat")) {
+        if (isLatestReadRequest(prompt)) {
             question.setText("")
             append("Tu: $prompt\\n")
             readLatestPendingNotification()
