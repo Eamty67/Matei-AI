@@ -32,10 +32,6 @@ class AtenaService : Service() {
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
     private var standbyListening = false
-    // Preferă motorul Android complet local pentru cuvântul de activare.
-    // Dacă limba română nu este disponibilă offline, revine automat la serviciul standard.
-    private var usingOnDeviceRecognizer = false
-    private var forceSystemRecognizer = false
 
     override fun onCreate() {
         super.onCreate()
@@ -106,18 +102,9 @@ class AtenaService : Service() {
         if (!standbyListening || listening) return
         try {
             recognizer?.destroy()
-            usingOnDeviceRecognizer = false
-            val wakeRecognizer = if (
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                !forceSystemRecognizer &&
-                SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
-            ) {
-                usingOnDeviceRecognizer = true
-                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-            } else {
-                SpeechRecognizer.createSpeechRecognizer(this)
-            }
-            recognizer = wakeRecognizer.also { sr ->
+            // Păstrăm recognizerul Android standard, care funcționa pe telefon.
+            // Modul on-device a împiedicat detectarea cuvântului de activare pe unele dispozitive.
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
                 sr.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) { listening = true }
                     override fun onBeginningOfSpeech() {}
@@ -126,24 +113,12 @@ class AtenaService : Service() {
                     override fun onEndOfSpeech() { listening = false }
                     override fun onError(error: Int) {
                         listening = false
-                        // Unele telefoane au recunoaștere offline, dar nu au pachetul ro-RO.
-                        // În acest caz schimbăm o singură dată pe recognizerul standard.
-                        val languageUnavailable = error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
-                            error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
-                        if (usingOnDeviceRecognizer && languageUnavailable) {
-                            forceSystemRecognizer = true
-                            updateNotification("Pachetul românesc offline lipsește. Folosesc recunoașterea Android disponibilă.")
-                            scheduleWakeRestart(250)
-                        } else {
-                            scheduleWakeRestart(700)
-                        }
+                        scheduleWakeRestart(700)
                     }
                     override fun onResults(results: Bundle?) {
                         listening = false
                         val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull().orEmpty().trim()
-                        // O recunoaștere reușită confirmă că motorul selectat poate procesa româna.
-                        if (usingOnDeviceRecognizer) forceSystemRecognizer = false
                         val normalized = spoken.lowercase(Locale("ro", "RO"))
                             .replace("ă", "a").replace("â", "a").replace("î", "i")
                             .replace("ș", "s").replace("ş", "s").replace("ț", "t").replace("ţ", "t")
@@ -179,9 +154,8 @@ class AtenaService : Service() {
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                // În standby ascultăm un singur cuvânt; închidem mai repede segmentul audio.
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             }
             recognizer?.startListening(speechIntent)
