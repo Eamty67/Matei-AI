@@ -120,7 +120,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         titleBlock.addView(label("MATEI AI", 21f, Color.WHITE, true))
         titleBlock.addView(label("ASISTENT VOCAL • GROQ • WEB", 10f, cyan, true))
         header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(label("● ONLINE", 11f, green, true))
+        header.addView(label("● GROQ LA CERERE", 11f, green, true))
         status = label("Pregătit. Apasă microfonul și vorbește.", 12f, 0xFFB8C9DD.toInt())
         status.gravity = Gravity.CENTER
         status.setPadding(8, 8, 8, 8)
@@ -779,7 +779,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
                             if (standbyMode) {
                                 val wakeText = spoken.lowercase(Locale("ro", "RO"))
-                                if (wakeText.contains("athena") || wakeText.contains("atena")) {
+                                if (wakeText.contains("matei")) {
                                     standbyMode = false
                                     val command = spoken.replace(Regex("(?i)\\b(athena|atena)\\b[, ]*"), "").trim()
                                     status.text = "Matei s-a reactivat. Te ascult."
@@ -849,7 +849,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             pendingStartAfterPermission = true
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 44)
-            status.text = "Aștept permisiunea pentru microfon. După aprobare, Atena pornește automat."
+            status.text = "Aștept permisiunea pentru microfon. După aprobare, Matei pornește automat."
             return
         }
         pendingStartAfterPermission = false
@@ -907,18 +907,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         append("Tu: $prompt\n")
         status.text = "Matei caută pe internet și pregătește răspunsul..."
         requestBusy = true
+        speak("Am înțeles. Verific acum și îți răspund.")
         scope.launch {
             try {
                 val answer = withContext(Dispatchers.IO) { callGroq(key, prompt) }
-                append("\nAtena: $answer\n\n")
+                append("\nMatei: $answer\n\n")
                 status.text = "Răspuns primit de la Groq • căutare web disponibilă"
-                speak(answer)
+                speakQueued(answer)
                 requestBusy = false
             } catch (e: Exception) {
                 requestBusy = false
                 status.text = "Eroare conexiune: " + (e.message ?: "necunoscută")
                 val detail = (e.message ?: "eroare necunoscută").replace(Regex("gsk_[A-Za-z0-9_-]+"), "[cheie ascunsă]")
-                append("\nAtena: Nu am putut răspunde. Detalii: $detail\n")
+                append("\nMatei: Nu am putut răspunde. Detalii: $detail\n")
                 if (conversationActive) scheduleListeningRestart(800)
             }
         }
@@ -1032,6 +1033,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun speak(text: String) {
         if (!ttsReady) { if (conversationActive) scheduleListeningRestart(700); return }
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "matei_reply")
+    }
+
+    private fun speakQueued(text: String) {
+        if (!ttsReady) { if (conversationActive) scheduleListeningRestart(700); return }
+        tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "matei_reply")
     }
 
     // Oprește numai redarea vocală; conversația și motorul AI rămân active.
