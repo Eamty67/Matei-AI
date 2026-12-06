@@ -165,12 +165,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         inputRow.addView(send, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = 5 })
 
         listenButton = Button(this).apply {
-            text = "🎙  PORNEȘTE CONVERSAȚIA"
-            textSize = 17f
-            minHeight = 58
+            // Buton rotund cu simbol de microfon: o apăsare pornește, următoarea oprește conversația.
+            text = "🎙"
+            textSize = 32f
+            minHeight = 0
+            minWidth = 0
+            isAllCaps = false
+            contentDescription = "Pornește conversația"
             setTextColor(0xFF06251F.toInt())
-            background = rounded(green, 25f)
-            setPadding(10, 10, 10, 10)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(green)
+            }
+            setPadding(0, 0, 0, 0)
             setOnClickListener { toggleConversation() }
         }
 
@@ -187,8 +194,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             background = rounded(0xFFB64B5B.toInt(), 22f)
             setOnClickListener { stopMateiVoice() }
         }
-        // Butonul verde de pornire stă deasupra butonului de oprire a vocii.
-        root.addView(listenButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 5 })
+        // Microfon rotund, centrat și complet deasupra barei Android.
+        val micSize = (76 * resources.displayMetrics.density).toInt()
+        root.addView(listenButton, LinearLayout.LayoutParams(micSize, micSize).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = (6 * resources.displayMetrics.density).toInt()
+        })
         root.addView(stopVoiceButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4 })
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -268,8 +279,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             mainHandler.removeCallbacksAndMessages(null)
             try { speechRecognizer?.stopListening(); speechRecognizer?.cancel() } catch (_: Exception) {}
             tts?.stop()
-            listenButton.text = "🎙  PORNEȘTE CONVERSAȚIA"
-            listenButton.background = GradientDrawable().apply { setColor(0xFF45D6A0.toInt()); cornerRadius = 28f }
+            listenButton.text = "🎙"
+            listenButton.contentDescription = "Pornește conversația"
+            listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF45D6A0.toInt()) }
             status.text = "Conversația a fost oprită."
             return
         }
@@ -280,8 +292,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return
         }
         conversationActive = true
-        listenButton.text = "■  OPREȘTE CONVERSAȚIA"
-        listenButton.background = GradientDrawable().apply { setColor(0xFFFF7888.toInt()); cornerRadius = 28f }
+        listenButton.text = "🎙"
+        listenButton.contentDescription = "Oprește conversația"
+        listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF7888.toInt()) }
         status.text = "Matei este activ. Vorbește natural."
         startDictation()
     }
