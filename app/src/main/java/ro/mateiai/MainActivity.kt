@@ -273,7 +273,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             addView(chatBox)
         }
         chatCard.addView(scroll, LinearLayout.LayoutParams(-1, -1))
-        content.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = 8 })
+        content.addView(chatCard, LinearLayout.LayoutParams(-1, (220 * resources.displayMetrics.density).toInt()).apply { bottomMargin = 8 })
 
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
