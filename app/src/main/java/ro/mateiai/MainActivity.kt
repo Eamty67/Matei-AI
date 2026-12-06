@@ -437,6 +437,121 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         return true
     }
 
+    private fun prepareConfirmedCall(command: String): Boolean {
+        val raw = command.trim()
+        val target = Regex("(?i)^(?:te rog\\s+)?(?:sună|suna|apelează|apeleaza|formează|formeaza)(?:-l|-o)?\\s+(?:(?:pe|la|către|catre|lui)\\s+)?(.+)$")
+            .find(raw)?.groupValues?.getOrNull(1)?.trim()?.trimEnd('.', ',', ' ')
+        if (target.isNullOrBlank()) {
+            speak("Spune numele persoanei sau numărul de telefon. De exemplu: sună pe Marina.")
+            return true
+        }
+        val digits = target.filter { it.isDigit() }
+        var name = target
+        var number = ""
+        if (digits.length >= 7 && digits.length >= target.count { it.isLetter() }) {
+            number = target
+            name = target
+        } else {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                prefs.edit().putString("pending_call_target", target).apply()
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), 48)
+                speak("Am nevoie de acces la contacte ca să găsesc persoana. Acordă permisiunea și repetă comanda.")
+                return true
+            }
+            val matches = mutableListOf<Pair<String, String>>()
+            try {
+                contentResolver.query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                    null, null, null
+                )?.use { cur ->
+                    val ni = cur.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                    val pi = cur.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                    while (cur.moveToNext()) {
+                        val contactName = cur.getString(ni) ?: continue
+                        val contactNumber = cur.getString(pi) ?: continue
+                        if (contactName.equals(target, true) || contactName.contains(target, true)) {
+                            if (matches.none { it.second == contactNumber }) matches.add(contactName to contactNumber)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+            if (matches.isEmpty()) {
+                speak("Nu găsesc contactul $target în agendă. Verifică numele sau spune numărul.")
+                return true
+            }
+            if (matches.size > 1) {
+                speak("Am găsit mai multe persoane pentru $target. Spune numele complet exact.")
+                return true
+            }
+            name = matches.first().first
+            number = matches.first().second
+        }
+        prefs.edit().putString("pending_call_name", name)
+            .putString("pending_call_number", number)
+            .putBoolean("pending_call_confirmation", true).apply()
+        val confirmation = "Vrei să apelez acum $name, la numărul $number? Spune da pentru apel sau nu pentru anulare."
+        append("\\nMatei: $confirmation\\n")
+        speak(confirmation)
+        return true
+    }
+
+    private fun handlePendingCallConfirmation(answer: String): Boolean {
+        if (!prefs.getBoolean("pending_call_confirmation", false)) return false
+        val normalized = answer.trim().lowercase(Locale("ro", "RO"))
+        val yes = normalized in setOf("da", "da sună", "da suna", "apelează", "apeleaza", "confirm", "confirmă", "confirma", "ok", "okay", "poți suna", "poti suna")
+        val no = normalized in setOf("nu", "anulează", "anuleaza", "oprește", "opreste", "nu suna", "nu sună")
+        if (!yes && !no) {
+            speak("Confirmi apelul sau îl anulez? Spune da sau nu.")
+            return true
+        }
+        if (no) {
+            clearPendingCall()
+            speak("Am anulat apelul. Nu am sunat.")
+            return true
+        }
+        val number = prefs.getString("pending_call_number", "").orEmpty()
+        if (number.isBlank()) {
+            clearPendingCall()
+            speak("Numărul nu mai este disponibil. Repetă comanda.")
+            return true
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CALL_PHONE), 47)
+            speak("Android îmi cere permisiunea pentru efectuarea apelurilor. Acord-o ca să pot suna.")
+            return true
+        }
+        placeConfirmedCall()
+        return true
+    }
+
+    private fun clearPendingCall() {
+        prefs.edit().remove("pending_call_confirmation").remove("pending_call_name").remove("pending_call_number").remove("pending_call_target").apply()
+    }
+
+    private fun placeConfirmedCall() {
+        val number = prefs.getString("pending_call_number", "").orEmpty()
+        val name = prefs.getString("pending_call_name", "contact").orEmpty()
+        if (number.isBlank()) {
+            clearPendingCall()
+            speak("Nu mai am numărul de apelat.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            speak("Permisiunea de apelare nu este activă. Nu am efectuat apelul.")
+            return
+        }
+        try {
+            val intent = Intent(Intent.ACTION_CALL, android.net.Uri.fromParts("tel", number, null))
+            startActivity(intent)
+            status.text = "Apel în curs către $name."
+            append("\\nMatei: Apelez $name.\\n")
+            clearPendingCall()
+        } catch (_: Exception) {
+            speak("Nu am putut iniția apelul către $name. Verifică permisiunea pentru telefon.")
+        }
+    }
+
     private fun handlePendingMessageConfirmation(answer: String): Boolean {
         if (!prefs.getBoolean("pending_message_confirmation", false)) return false
         val normalized = answer.trim().lowercase(Locale("ro", "RO"))
@@ -505,9 +620,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val hasNavigationApp = lower.contains("waze") || lower.contains("google maps") || lower.contains("maps")
         val hasMessageIntent = (lower.contains("mesaj") && (lower.contains("trimite") || lower.contains("scrie") || lower.contains("expedia"))) ||
             listOf("trimite pe whatsapp", "trimite pe messenger", "trimite pe facebook", "trimite pe tiktok", "trimite sms").any { lower.contains(it) }
-        if (!actionCommand && !hasYouTube && !hasRouteIntent && !hasMessageIntent && !hasNavigationApp) return false
+        val hasCallIntent = Regex("(?i)^(?:te rog\\s+)?(?:sună|suna|apelează|apeleaza|formează|formeaza)(?:-l|-o)?\\s+").containsMatchIn(text)
+        if (!actionCommand && !hasYouTube && !hasRouteIntent && !hasMessageIntent && !hasNavigationApp && !hasCallIntent) return false
 
         try {
+            if (hasCallIntent) return prepareConfirmedCall(text)
             if (hasMessageIntent) return prepareConfirmedMessage(text)
 
             if (hasYouTube) {
@@ -732,6 +849,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 speak("Permisiunea de localizare nu a fost acordată. Activeaz-o din setările telefonului.")
             }
         }
+        if (requestCode == 47) {
+            val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+            if (granted && prefs.getBoolean("pending_call_confirmation", false)) placeConfirmedCall()
+            else if (!granted) speak("Permisiunea de apelare a fost refuzată. Nu am efectuat apelul.")
+        }
+        if (requestCode == 48) {
+            val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+            val target = prefs.getString("pending_call_target", null)
+            prefs.edit().remove("pending_call_target").apply()
+            if (granted && !target.isNullOrBlank()) prepareConfirmedCall("sună pe $target")
+            else if (!granted) speak("Permisiunea pentru contacte a fost refuzată.")
+        }
         if (requestCode == 44 && pendingStartAfterPermission) {
             pendingStartAfterPermission = false
             val audioGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -876,6 +1005,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             normalized == "citește" || normalized == "citeste" || normalized == "acum" ||
             normalized.contains("citește mesaj") || normalized.contains("citeste mesaj") ||
             normalized.contains("citește-l") || normalized.contains("citeste-l"))
+        if (handlePendingCallConfirmation(prompt)) { question.setText(""); append("Tu: $prompt\\n"); return }
         if (handlePendingMessageConfirmation(prompt)) { question.setText(""); append("Tu: $prompt\\n"); return }
         if (asksDeferred) {
             question.setText("")
