@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.ContactsContract
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
@@ -153,7 +154,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         settings.addView(keyBox)
         settings.addView(keyButtons)
 
-        chatBox = label("Salut! Sunt Atena. Apasă microfonul o singură dată ca să începem. Vorbești, îți răspund cu voce, apoi te ascult din nou.", 15f, 0xFFF2F6FC.toInt())
+        chatBox = label("Salut! Sunt Matei. Apasă microfonul o singură dată ca să începem. Vorbești, îți răspund cu voce, apoi te ascult din nou.", 15f, 0xFFF2F6FC.toInt())
         chatBox.setPadding(12, 12, 12, 12)
         val chatCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -281,7 +282,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             minHeight = 44
             setTextColor(Color.WHITE)
             background = rounded(0xFFB64B5B.toInt(), 22f)
-            setOnClickListener { stopAtenaVoice() }
+            setOnClickListener { stopMateiVoice() }
         }
         // Microfon rotund, centrat și complet deasupra barei Android.
         val micSize = (76 * resources.displayMetrics.density).toInt()
@@ -370,6 +371,129 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         speak(reply)
     }
 
+
+    private fun prepareConfirmedMessage(command: String): Boolean {
+        val raw = command.trim()
+        val low = raw.lowercase(Locale("ro", "RO"))
+        val app = when {
+            low.contains("whatsapp") -> "WhatsApp"
+            low.contains("messenger") || low.contains("facebook") -> "Messenger"
+            low.contains("tiktok") -> "TikTok"
+            low.contains("sms") || low.contains("mesaj text") -> "SMS"
+            else -> "WhatsApp"
+        }
+        val appPackage = when (app) {
+            "WhatsApp" -> "com.whatsapp"
+            "Messenger" -> "com.facebook.orca"
+            "TikTok" -> "com.zhiliaoapp.musically"
+            else -> "com.google.android.apps.messaging"
+        }
+        val recipient = Regex("(?i)(?:către|catre|lui|lui\\s+)\\s*(.+?)(?=\\s+(?:pe\\s+)?(?:whatsapp|messenger|facebook|tiktok|sms)\\b|\\s*:)").find(raw)?.groupValues?.getOrNull(1)?.trim()
+            ?: Regex("(?i)(?:whatsapp|messenger|facebook|tiktok|sms)\\s+(?:către|catre)\\s+(.+?)(?=\\s*:)").find(raw)?.groupValues?.getOrNull(1)?.trim()
+        val message = raw.substringAfter(":", "").trim()
+        if (recipient.isNullOrBlank() || message.isBlank()) {
+            speak("Spune aplicația, numele destinatarului și textul mesajului după două puncte. De exemplu: trimite pe WhatsApp către Marina 1: Ajung în zece minute.")
+            return true
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), 46)
+            speak("Am nevoie de permisiunea pentru contacte. Acord-o și repetă comanda.")
+            return true
+        }
+        val matches = mutableListOf<Pair<String, String>>()
+        try {
+            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                null, null, null)?.use { cur ->
+                val ni = cur.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val pi = cur.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cur.moveToNext()) {
+                    val name = cur.getString(ni) ?: continue
+                    val number = cur.getString(pi) ?: continue
+                    if (name.equals(recipient, true) || name.contains(recipient, true)) {
+                        if (matches.none { it.second == number }) matches.add(name to number)
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        if (matches.isEmpty()) {
+            speak("Nu găsesc contactul $recipient în agendă. Verifică numele sau salvează numărul în contacte.")
+            return true
+        }
+        if (matches.size > 1) {
+            speak("Am găsit mai multe contacte pentru $recipient. Spune-mi numele complet exact, ca să nu trimit mesajul persoanei greșite.")
+            return true
+        }
+        val (name, number) = matches.first()
+        prefs.edit().putString("pending_message_app", app)
+            .putString("pending_message_package", appPackage)
+            .putString("pending_message_name", name)
+            .putString("pending_message_number", number)
+            .putString("pending_message_text", message)
+            .putBoolean("pending_message_confirmation", true).apply()
+        val confirmation = "Trimit mesajul prin $app către $name. Textul este: $message. Confirmi trimiterea?"
+        append("\\nMatei: $confirmation\\n")
+        speak(confirmation)
+        return true
+    }
+
+    private fun handlePendingMessageConfirmation(answer: String): Boolean {
+        if (!prefs.getBoolean("pending_message_confirmation", false)) return false
+        val normalized = answer.trim().lowercase(Locale("ro", "RO"))
+        val yes = normalized in setOf("da", "da trimite", "ok", "okay", "poți trimite", "poti trimite", "confirm", "confirmă", "confirma", "trimite")
+        val no = normalized in setOf("nu", "anulează", "anuleaza", "oprește", "opreste", "nu trimite")
+        if (!yes && !no) {
+            speak("Am nevoie de un răspuns clar: confirmi trimiterea sau anulez?")
+            return true
+        }
+        if (no) {
+            prefs.edit().remove("pending_message_confirmation").remove("pending_message_app")
+                .remove("pending_message_package").remove("pending_message_name")
+                .remove("pending_message_number").remove("pending_message_text").apply()
+            speak("Am anulat. Nu am trimis mesajul.")
+            return true
+        }
+        val app = prefs.getString("pending_message_app", "WhatsApp") ?: "WhatsApp"
+        val pkg = prefs.getString("pending_message_package", "com.whatsapp") ?: "com.whatsapp"
+        val name = prefs.getString("pending_message_name", "") ?: ""
+        val number = prefs.getString("pending_message_number", "") ?: ""
+        val message = prefs.getString("pending_message_text", "") ?: ""
+        if (number.isBlank() || message.isBlank()) {
+            speak("Datele mesajului nu mai sunt disponibile. Repetă comanda.")
+            prefs.edit().clear().apply()
+            return true
+        }
+        val digits = number.filter { it.isDigit() }
+        val international = when {
+            digits.startsWith("00") -> digits.drop(2)
+            digits.startsWith("0") && digits.length >= 10 -> "4" + digits
+            digits.startsWith("40") -> digits
+            else -> digits
+        }
+        prefs.edit().putBoolean("matei_send_armed", true).putString("matei_send_package", pkg)
+            .putString("matei_send_text", message).apply()
+        try {
+            val uri = if (app == "WhatsApp") {
+                android.net.Uri.parse("https://wa.me/$international?text=" + java.net.URLEncoder.encode(message, "UTF-8"))
+            } else if (app == "SMS") {
+                android.net.Uri.parse("smsto:$number").buildUpon().appendQueryParameter("sms_body", message).build()
+            } else {
+                prefs.edit().putBoolean("matei_send_armed", false).apply()
+                speak("$app nu permite o trimitere automată sigură pe această versiune. Am păstrat confirmarea, dar nu voi pretinde că mesajul a fost trimis.")
+                return true
+            }
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            status.text = "Am deschis conversația cu $name după confirmarea ta. Verific trimiterea prin aplicație."
+            prefs.edit().remove("pending_message_confirmation").remove("pending_message_app")
+                .remove("pending_message_package").remove("pending_message_name")
+                .remove("pending_message_number").remove("pending_message_text").apply()
+        } catch (e: Exception) {
+            prefs.edit().putBoolean("matei_send_armed", false).apply()
+            speak("Nu am putut deschide conversația. Mesajul nu a fost trimis.")
+        }
+        return true
+    }
+
     private fun handleAppCommand(prompt: String): Boolean {
         val text = prompt.trim()
         val lower = text.lowercase(Locale("ro", "RO"))
@@ -382,41 +506,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (!actionCommand && !hasYouTube && !hasRouteIntent && !hasMessageIntent && !hasNavigationApp) return false
 
         try {
-            if (hasMessageIntent) {
-                val message = text.substringAfter(":", "").ifBlank {
-                    text.replace(Regex("(?i)\\b(lui|către|catre)\\s+.+?\\s+(pe\\s+)?(whatsapp|messenger|facebook|tiktok|sms)\\b"), " ")
-                        .replace(Regex("(?i)\\b(trimite|expediază|expediaza|scrie)\\b"), " ")
-                        .replace(Regex("(?i)\\b(un\\s+)?mesaj(ul)?\\b"), " ")
-                        .replace(Regex("(?i)\\b(pe\\s+)?(whatsapp|messenger|facebook|tiktok|sms)\\b"), " ")
-                }.trim().removeSuffix("te rog").trim()
-                if (message.isBlank()) {
-                    speak("Spune-mi și textul mesajului pe care vrei să îl trimit.")
-                    return true
-                }
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, message)
-                }
-                when {
-                    lower.contains("whatsapp") -> intent.setPackage("com.whatsapp")
-                    lower.contains("messenger") || lower.contains("facebook") -> intent.setPackage("com.facebook.orca")
-                    lower.contains("tiktok") -> intent.setPackage("com.zhiliaoapp.musically")
-                    lower.contains("sms") || lower.contains("mesaj text") -> {
-                        val sms = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:")).putExtra("sms_body", message)
-                        startActivity(sms)
-                        status.text = "Am deschis SMS cu textul pregătit. Verifică destinatarul și apasă Trimite."
-                        return true
-                    }
-                }
-                try {
-                    startActivity(if (intent.resolveActivity(packageManager) != null) intent else Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message), "Alege aplicația pentru mesaj"))
-                    status.text = "Textul este pregătit în aplicația de mesaje. Alege conversația și confirmă trimiterea."
-                } catch (_: Exception) {
-                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message), "Trimite mesajul"))
-                    status.text = "Alege aplicația și confirmă trimiterea mesajului."
-                }
-                return true
-            }
+            if (hasMessageIntent) return prepareConfirmedMessage(text)
 
             if (hasYouTube) {
                 val query = text
@@ -766,7 +856,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         listenButton.text = "🎙"
         listenButton.contentDescription = "Oprește conversația"
         listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF7888.toInt()) }
-        status.text = "Atena este activ. Vorbește natural."
+        status.text = "Matei este activ. Vorbește natural."
         startDictation()
     }
 
@@ -783,6 +873,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             normalized == "citește" || normalized == "citeste" || normalized == "acum" ||
             normalized.contains("citește mesaj") || normalized.contains("citeste mesaj") ||
             normalized.contains("citește-l") || normalized.contains("citeste-l"))
+        if (handlePendingMessageConfirmation(prompt)) { question.setText(""); append("Tu: $prompt\\n"); return }
         if (asksDeferred) {
             question.setText("")
             append("Tu: $prompt\\n")
@@ -798,7 +889,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (normalized.contains("mai târziu") || normalized.contains("mai tarziu") || normalized.contains("amână") || normalized.contains("amana")) {
             question.setText("")
             val reply = "Bine. Nu citesc mesajul acum. L-am păstrat pentru mai târziu."
-            append("Tu: $prompt\\n\\nAtena: $reply\\n")
+            append("Tu: $prompt\\n\\nMatei: $reply\\n")
             speak(reply)
             return
         }
@@ -811,7 +902,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         question.setText("")
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         append("Tu: $prompt\n")
-        status.text = "Atena caută pe internet și pregătește răspunsul..."
+        status.text = "Matei caută pe internet și pregătește răspunsul..."
         requestBusy = true
         scope.launch {
             try {
@@ -835,7 +926,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val sportsQuestion = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|astăzi|azi|mâine|live|scor|atletico|real betis)\\b").containsMatchIn(prompt)
         val webQuestion = Regex("(?i)\\b(vreme|meteo|temperatura|temperatură|ploua|ploaie|ninsoare|prognoza|prognoză|azi|astăzi|acum|actual|ultimele|știri|stiri|astăzi|mâine|maine)\\b").containsMatchIn(prompt)
         val systemPrompt = buildString {
-            append("Ești Atena, asistent AI personal. Răspunzi exclusiv în română, natural, direct și strict la întrebarea pusă. Nu schimba subiectul. Nu pretinde că ai căutat pe internet dacă nu ai folosit efectiv browser_search. Nu inventa informații, cote, rezultate, statistici sau surse. Dacă datele lipsesc sau sursele se contrazic, spune clar.")
+            append("Ești Matei, asistent AI personal. Răspunzi exclusiv în română, natural, direct și strict la întrebarea pusă. Nu schimba subiectul. Nu pretinde că ai căutat pe internet dacă nu ai folosit efectiv browser_search. Nu inventa informații, cote, rezultate, statistici sau surse. Dacă datele lipsesc sau sursele se contrazic, spune clar.")
             append(" Pentru răspuns vocal folosește propoziții scurte și clare, fără Markdown, tabele sau URL-uri. Începe cu răspunsul direct.")
             if (webQuestion) append(" Pentru întrebări despre vreme, prognoză, știri sau informații actuale, folosește obligatoriu browser_search. Dacă locația lipsește, întreabă localitatea; nu inventa prognoza.")
             if (sportsQuestion) append(" Pentru întrebări despre fotbal, meciuri sau pariuri, caută obligatoriu pe web informații actuale pentru meciul exact: data și ora locală, competiția, forma recentă, absențe dacă sunt confirmate și cote 1X2 de la surse identificabile. Spune explicit sursa și momentul verificării dacă apar. Separă cota de probabilitatea implicită (100 împărțit la cotă) și explică faptul că probabilitatea implicită include marja casei; nu o numi șansă reală. Dacă poți calcula o estimare proprie, arată că este estimare și baza ei, nu certitudine. Nu garanta câștiguri și nu transforma cota într-o certitudine. Dacă nu găsești cote verificabile, spune că nu ai găsit, nu le aproxima.")
@@ -933,16 +1024,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun speak(text: String) {
         if (!ttsReady) { if (conversationActive) scheduleListeningRestart(700); return }
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "atena_reply")
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "matei_reply")
     }
 
     // Oprește numai redarea vocală; conversația și motorul AI rămân active.
     private fun stopAtenaVoice() {
         try { tts?.stop() } catch (_: Exception) {}
         status.text = if (conversationActive) {
-            "Vocea oprită. Atena te ascultă pentru următoarea întrebare."
+            "Vocea oprită. Matei te ascultă pentru următoarea întrebare."
         } else {
-            "Vocea lui Atena a fost oprită."
+            "Vocea lui Matei a fost oprită."
         }
         if (conversationActive && !requestBusy) {
             try { speechRecognizer?.cancel() } catch (_: Exception) {}
