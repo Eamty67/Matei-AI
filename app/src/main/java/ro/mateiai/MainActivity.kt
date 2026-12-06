@@ -249,7 +249,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             } catch (e: Exception) {
                 requestBusy = false
                 status.text = "Eroare conexiune: " + (e.message ?: "necunoscută")
-                append("\nMatei: Nu am putut obține răspunsul. Verifică cheia Groq și internetul.\n")
+                val detail = (e.message ?: "eroare necunoscută").replace(Regex("gsk_[A-Za-z0-9_-]+"), "[cheie ascunsă]")
+                append("\nMatei: Nu am putut răspunde. Detalii: $detail\n")
                 if (conversationActive) scheduleListeningRestart(800)
             }
         }
@@ -264,8 +265,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         recent.forEach { messages.put(it) }
         messages.put(JSONObject().put("role", "user").put("content", prompt))
 
-        // Dacă modelul principal și-a epuizat limita zilnică, încearcă automat modele Groq alternative.
-        val models = listOf(model, "qwen/qwen3.8-27b", "openai/gpt-oss-120b")
+        // Browser Search este disponibil pe GPT-OSS 20B și 120B, nu pe Qwen.
+        // Păstrăm căutarea web la ambele încercări și schimbăm modelul doar la limită/indisponibilitate.
+        val models = listOf(model, "openai/gpt-oss-120b")
         var lastError = "Groq nu a returnat un răspuns."
         for ((index, selectedModel) in models.withIndex()) {
             val body = JSONObject()
@@ -274,7 +276,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 .put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
                 .put("tool_choice", "auto")
                 .put("temperature", 1)
-                .put("max_completion_tokens", 900)
+                .put("max_completion_tokens", 1200)
                 .put("reasoning_effort", "low")
                 .put("stream", false)
             val request = Request.Builder()
@@ -286,9 +288,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val detail = try { JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty() } catch (_: Exception) { "" }
-                    lastError = "Groq HTTP ${response.code}: ${if (detail.isNotBlank()) detail else raw.take(250)}"
-                    if (response.code == 429 && index < models.lastIndex) {
-                        runOnUiThread { status.text = "Limita modelului ${selectedModel} atinsă. Încerc automat ${models[index + 1]}..." }
+                    lastError = "Groq HTTP ${response.code}: ${if (detail.isNotBlank()) detail else raw.take(350)}"
+                    val retryable = response.code == 429 || response.code in 500..599
+                    if (retryable && index < models.lastIndex) {
+                        runOnUiThread { status.text = "Modelul ${selectedModel} nu este disponibil (${response.code}). Încerc ${models[index + 1]}..." }
                     } else {
                         throw IllegalStateException(lastError)
                     }
@@ -297,20 +300,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     val choices = obj.optJSONArray("choices") ?: throw IllegalStateException("Groq nu a returnat un răspuns.")
                     val message = choices.optJSONObject(0)?.optJSONObject("message") ?: throw IllegalStateException("Lipsește mesajul Groq.")
                     val answer = message.optString("content").trim()
-                    if (answer.isBlank()) throw IllegalStateException("Groq nu a returnat text.")
+                    if (answer.isBlank()) throw IllegalStateException("Groq a răspuns fără text. Răspuns API: ${raw.take(300)}")
                     synchronized(history) {
                         history.add(JSONObject().put("role", "user").put("content", prompt))
                         history.add(JSONObject().put("role", "assistant").put("content", answer))
                         while (history.size > 14) history.removeAt(0)
                     }
                     if (selectedModel != model) {
-                        runOnUiThread { status.text = "Răspuns primit prin model alternativ: $selectedModel • căutare web" }
+                        runOnUiThread { status.text = "Răspuns primit prin model alternativ: $selectedModel • căutare web activă" }
                     }
                     return answer
                 }
             }
         }
-        throw IllegalStateException("Limita zilnică Groq a fost atinsă la toate modelele încercate. ${lastError}")
+        throw IllegalStateException("Am încercat ambele modele cu Browser Search. $lastError")
     }
 
     private fun testConnection() {
