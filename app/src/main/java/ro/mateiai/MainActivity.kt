@@ -530,12 +530,48 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             "TikTok" -> "com.zhiliaoapp.musically"
             else -> "com.google.android.apps.messaging"
         }
-        val recipient = Regex("(?i)(?:către|catre|lui)\\s+(.+?)(?=\\s+(?:pe\\s+)?(?:whatsapp|messenger|facebook|tiktok|sms)\\b|:|$)").find(raw)?.groupValues?.getOrNull(1)?.trim()
+        var recipient = Regex("(?i)(?:către|catre|lui)\\s+(.+?)(?=\\s+(?:pe\\s+)?(?:whatsapp|messenger|facebook|tiktok|sms)\\b|:|$)").find(raw)?.groupValues?.getOrNull(1)?.trim()
             ?: Regex("(?i)(?:whatsapp|messenger|facebook|tiktok|sms)\\s+(?:către|catre|lui)\\s+(.+?)(?=:|$)").find(raw)?.groupValues?.getOrNull(1)?.trim()
-        val message = raw.substringAfter(":", "").trim()
+        var message = raw.substringAfter(":", "").trim()
             .replace(Regex("(?i)^(?:pe\\s+)?(?:whatsapp|messenger|facebook|tiktok|sms)\\s*:\\s*"), "")
             .replace(Regex("(?i)^(?:către|catre|lui)\\s+.+?:\\s*"), "")
             .trim()
+
+        // Dictare naturală fără două puncte: „trimite pe WhatsApp Marina 1 am plecat”.
+        // Identificăm cel mai lung nume din agendă aflat la începutul textului rămas,
+        // iar tot ce urmează devine conținutul mesajului.
+        if (message.isBlank() || recipient.isNullOrBlank()) {
+            val appMatch = Regex("(?i)\\b(?:whatsapp|messenger|facebook|tiktok|sms)\\b").find(raw)
+            if (appMatch != null) {
+                var remainder = raw.substring(appMatch.range.last + 1).trim()
+                remainder = remainder.replace(Regex("(?i)^(?:către|catre|lui)\\s+"), "").trim()
+                if (remainder.contains(":")) {
+                    val pair = remainder.split(":", limit = 2)
+                    if (pair.size == 2) {
+                        recipient = pair[0].trim()
+                        message = pair[1].trim()
+                    }
+                } else {
+                    val contacts = mutableListOf<String>()
+                    try {
+                        contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME),
+                            null, null, null)?.use { cur ->
+                            val index = cur.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                            while (cur.moveToNext()) cur.getString(index)?.trim()?.takeIf { it.isNotBlank() }?.let { contacts.add(it) }
+                        }
+                    } catch (_: Exception) {}
+                    val matched = contacts.distinct().filter { name ->
+                        remainder.startsWith(name, ignoreCase = true) &&
+                            (remainder.length == name.length || remainder[name.length].isWhitespace())
+                    }.maxByOrNull { it.length }
+                    if (matched != null) {
+                        recipient = matched
+                        message = remainder.substring(matched.length).trim()
+                    }
+                }
+            }
+        }
         if (recipient.isNullOrBlank() || message.isBlank()) {
             logDiagnostic("MESAJ: nu am putut separa destinatarul și textul. Comandă: $raw")
             speak("Spune aplicația, numele destinatarului și textul mesajului după două puncte. De exemplu: trimite pe WhatsApp către Marina 1: Ajung în zece minute.")
