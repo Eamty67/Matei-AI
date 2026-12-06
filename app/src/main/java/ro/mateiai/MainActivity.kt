@@ -68,7 +68,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var pendingStartAfterPermission = false
     private var pendingRouteDestination: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val client = OkHttpClient.Builder().connectTimeout(25, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).writeTimeout(15, TimeUnit.SECONDS).build()
     private val prefs by lazy { getSharedPreferences("atena_private", MODE_PRIVATE) }
     private val model = "openai/gpt-oss-20b"
     private val history = mutableListOf<JSONObject>()
@@ -927,7 +927,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun callGroq(key: String, prompt: String): String {
         val messages = JSONArray()
         val sportsQuestion = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|astăzi|azi|mâine|live|scor|atletico|real betis)\\b").containsMatchIn(prompt)
-        val webQuestion = Regex("(?i)\\b(vreme|meteo|temperatura|temperatură|ploua|ploaie|ninsoare|prognoza|prognoză|azi|astăzi|acum|actual|ultimele|știri|stiri|astăzi|mâine|maine)\\b").containsMatchIn(prompt)
+        val webQuestion = Regex("(?i)\\b(vreme|meteo|temperatura|temperatură|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele|actualitate|actualizat|în timp real|in timp real|curs valutar|prețul actual|pretul actual)\\b").containsMatchIn(prompt)
         val systemPrompt = buildString {
             append("Ești Matei, asistent AI personal. Răspunzi exclusiv în română, natural, direct și strict la întrebarea pusă. Nu schimba subiectul. Nu pretinde că ai căutat pe internet dacă nu ai folosit efectiv browser_search. Nu inventa informații, cote, rezultate, statistici sau surse. Dacă datele lipsesc sau sursele se contrazic, spune clar.")
             append(" Pentru răspuns vocal folosește propoziții scurte și clare, fără Markdown, tabele sau URL-uri. Începe cu răspunsul direct.")
@@ -1073,7 +1073,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
-                    if (utteranceId == "atena_reply" && notificationKeysAfterSpeech.isNotEmpty()) {
+                    if (utteranceId == "matei_reply" && notificationKeysAfterSpeech.isNotEmpty()) {
                         val keys = notificationKeysAfterSpeech
                         runOnUiThread { removePendingNotifications(keys) }
                     }
