@@ -962,8 +962,17 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun handleScreenCommand(prompt: String): Boolean {
         val n = normalizeMessageCommand(prompt)
-        val closeScreen = listOf("inchide ecranul", "stinge ecranul", "opreste ecranul", "lock screen", "turn off screen").any { n.contains(it) }
-        val openScreen = listOf("deschide ecranul", "porneste ecranul", "aprinde ecranul", "open the screen", "open screen", "turn on screen", "wake the screen").any { n.contains(it) }
+        val closeScreen = listOf(
+            "blocheaza ecranul", "blocheaza telefonul", "incuie ecranul", "incuie telefonul",
+            "inchide ecranul", "stinge ecranul", "opreste ecranul",
+            "lock screen", "lock the screen", "lock phone", "lock the phone", "turn off screen"
+        ).any { n.contains(it) }
+        val openScreen = listOf(
+            "deblocheaza ecranul telefonului", "deblocheaza ecranul", "deblocheaza telefonul",
+            "descuie ecranul", "descuie telefonul", "deschide ecranul", "porneste ecranul", "aprinde ecranul",
+            "unlock the screen", "unlock screen", "unlock the phone", "unlock phone",
+            "open the screen", "open screen", "turn on screen", "wake the screen"
+        ).any { n.contains(it) }
         if (!closeScreen && !openScreen) return false
         if (closeScreen) {
             if (!isMateiAccessibilityEnabled()) {
@@ -1455,7 +1464,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val key = apiKey()
         if (prompt.isBlank() || requestBusy) return
         mainHandler.removeCallbacks(standbyRunnable)
-        if (Regex("(?i)\\b(cât e ceasul|cat e ceasul|ce oră este|ce ora este|spune-mi ora|ora exactă|ora exacta)\\b").containsMatchIn(prompt)) {
+        if (Regex("(?i)\\b(cât e ceasul|cat e ceasul|cât este ceasul|cat este ceasul|ce oră este|ce ora este|ce oră e|ce ora e|cat este ora|spune-mi ora|spune ora|ora exactă|ora exacta)\\b").containsMatchIn(prompt)) {
             val now = java.text.SimpleDateFormat("HH:mm", Locale("ro", "RO")).format(java.util.Date())
             val reply = "Este ora $now."
             question.setText("")
