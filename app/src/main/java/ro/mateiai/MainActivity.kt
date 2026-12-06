@@ -584,8 +584,17 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun handlePendingMessageConfirmation(answer: String): Boolean {
         if (!prefs.getBoolean("pending_message_confirmation", false)) return false
         val normalized = answer.trim().lowercase(Locale("ro", "RO"))
-        val yes = normalized in setOf("da", "da trimite", "ok", "okay", "poți trimite", "poti trimite", "confirm", "confirmă", "confirma", "trimite")
-        val no = normalized in setOf("nu", "anulează", "anuleaza", "oprește", "opreste", "nu trimite")
+            .replace(Regex("[.!?,;:]"), " ").replace(Regex("\\s+"), " ").trim()
+        val yes = normalized in setOf(
+            "da", "da trimite", "da poți trimite", "da poti trimite",
+            "ok", "okay", "sigur", "poți trimite", "poti trimite",
+            "confirm", "confirmă", "confirma", "trimite", "trimite mesajul",
+            "poți să trimiți", "poti sa trimiti"
+        )
+        val no = normalized in setOf(
+            "nu", "anulează", "anuleaza", "oprește", "opreste",
+            "nu trimite", "nu trimite mesajul", "renunță", "renunta"
+        )
         if (!yes && !no) {
             speak("Am nevoie de un răspuns clar: confirmi trimiterea sau anulez?")
             return true
