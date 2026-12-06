@@ -445,12 +445,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             speak("Spune numele persoanei sau numărul de telefon. De exemplu: sună pe Marina.")
             return true
         }
-        val digits = target.filter { it.isDigit() }
-        var name = target
+        val cleanTarget = target.replace(Regex("(?i)^(numărul|numarul)\\s+"), "").trim()
+        val digits = cleanTarget.filter { it.isDigit() }
+        var name = cleanTarget
         var number = ""
-        if (digits.length >= 7 && digits.length >= target.count { it.isLetter() }) {
-            number = target
-            name = target
+        if (digits.length >= 7 && digits.length >= cleanTarget.count { it.isLetter() }) {
+            number = cleanTarget
+            name = cleanTarget
         } else {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
                 prefs.edit().putString("pending_call_target", target).apply()
@@ -498,7 +499,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun handlePendingCallConfirmation(answer: String): Boolean {
         if (!prefs.getBoolean("pending_call_confirmation", false)) return false
-        val normalized = answer.trim().lowercase(Locale("ro", "RO"))
+        val normalized = answer.trim().lowercase(Locale("ro", "RO")).replace(Regex("[.!?,]"), "").trim()
         val yes = normalized in setOf("da", "da sună", "da suna", "apelează", "apeleaza", "confirm", "confirmă", "confirma", "ok", "okay", "poți suna", "poti suna")
         val no = normalized in setOf("nu", "anulează", "anuleaza", "oprește", "opreste", "nu suna", "nu sună")
         if (!yes && !no) {
