@@ -1,5 +1,8 @@
 package ro.atenaai
 
+import android.app.Notification
+import android.os.Build
+import android.os.Parcelable
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.speech.tts.TextToSpeech
@@ -34,12 +37,26 @@ class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.On
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName || sbn.isOngoing) return
         val extras = sbn.notification.extras ?: return
-        val title = extras.getCharSequence("android.title")?.toString()?.trim().orEmpty()
-        val body = sequenceOf(
-            extras.getCharSequence("android.bigText")?.toString(),
-            extras.getCharSequence("android.text")?.toString(),
-            extras.getCharSequence("android.subText")?.toString()
+        var title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        var body = sequenceOf(
+            extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
+            extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+            extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
         ).filterNotNull().map { it.trim() }.firstOrNull { it.isNotBlank() }.orEmpty()
+
+        // WhatsApp, Messenger și alte aplicații pot livra mesajele ca MessagingStyle,
+        // nu în câmpul android.text. Citim ultimul mesaj expus de Android.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                val bundles = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+                val messages = Notification.MessagingStyle.Message.getMessagesFromBundleArray(bundles)
+                val latest = messages?.lastOrNull()
+                if (latest != null) {
+                    if (body.isBlank()) body = latest.text?.toString()?.trim().orEmpty()
+                    if (title.isBlank()) title = latest.sender?.toString()?.trim().orEmpty()
+                }
+            } catch (_: Exception) {}
+        }
         if (title.isBlank() && body.isBlank()) return
 
         val identity = "${sbn.packageName}:${sbn.key}"
