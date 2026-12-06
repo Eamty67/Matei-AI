@@ -1498,7 +1498,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val systemPrompt = "Ești Matei, asistent vocal personal în limba română. Vorbește natural, ca într-un dialog cu Alexa sau Siri. Răspunde direct, scurt și clar, de regulă în 1-3 propoziții. Nu repeta întrebarea și nu folosi introduceri inutile. Pune o singură întrebare de clarificare doar când este necesar. Ține cont de mesajele anterioare și continuă conversația firesc. Nu inventa informații actuale; pentru acestea se folosește căutarea web."
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
         synchronized(history) {
-            history.takeLast(6).forEach { messages.put(it) }
+            history.takeLast(20).forEach { messages.put(it) }
         }
         messages.put(JSONObject().put("role", "user").put("content", prompt))
 
@@ -1642,7 +1642,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             if (sportsQuestion) append(" Pentru întrebări despre fotbal, meciuri sau pariuri, caută obligatoriu pe web informații actuale pentru meciul exact: data și ora locală, competiția, forma recentă, absențe dacă sunt confirmate și cote 1X2 de la surse identificabile. Spune explicit sursa și momentul verificării dacă apar. Separă cota de probabilitatea implicită (100 împărțit la cotă) și explică faptul că probabilitatea implicită include marja casei; nu o numi șansă reală. Dacă poți calcula o estimare proprie, arată că este estimare și baza ei, nu certitudine. Nu garanta câștiguri și nu transforma cota într-o certitudine. Dacă nu găsești cote verificabile, spune că nu ai găsit, nu le aproxima.")
         }
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
-        val recent = history.takeLast(6)
+        val recent = history.takeLast(20)
         recent.forEach { messages.put(it) }
         messages.put(JSONObject().put("role", "user").put("content", prompt))
 
