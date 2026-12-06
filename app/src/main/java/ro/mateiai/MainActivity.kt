@@ -88,7 +88,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         requestRuntimePermissions()
         try { ContextCompat.startForegroundService(this, Intent(this, AtenaService::class.java)) } catch (_: Exception) {}
+        conversationActive = prefs.getBoolean("conversation_active", false)
+        standbyMode = prefs.getBoolean("standby_mode", false)
         buildScreen()
+        if (conversationActive) {
+            listenButton.contentDescription = "Oprește conversația"
+            listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF7888.toInt()) }
+            status.text = if (standbyMode) "STANDBY • Spune «Atena» pentru reactivare." else "Matei a reluat sesiunea vocală."
+        }
     }
 
     private fun requestRuntimePermissions() {
@@ -1238,6 +1245,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                                 val wakeText = spoken.lowercase(Locale("ro", "RO"))
                                 if (wakeText.contains("atena")) {
                                     standbyMode = false
+                                    prefs.edit().putBoolean("standby_mode", false).apply()
                                     val command = spoken.replace(Regex("(?i)\\batena\\b[, ]*"), "").trim()
                                     status.text = "Atena a reactivat Matei. Te ascult."
                                     resetStandbyTimer()
@@ -1311,6 +1319,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         mainHandler.removeCallbacks(standbyRunnable)
         restartPending = false
         standbyMode = true
+        prefs.edit().putBoolean("standby_mode", true).apply()
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         status.text = "STANDBY • Spune «Atena» pentru reactivare."
         if (ttsReady) {
@@ -1339,6 +1348,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (conversationActive) {
             conversationActive = false
             standbyMode = false
+            prefs.edit().putBoolean("conversation_active", false).putBoolean("standby_mode", false).apply()
             restartPending = false
             mainHandler.removeCallbacksAndMessages(null)
             try { speechRecognizer?.stopListening(); speechRecognizer?.cancel() } catch (_: Exception) {}
@@ -1359,6 +1369,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         pendingStartAfterPermission = false
         conversationActive = true
         standbyMode = false
+        prefs.edit().putBoolean("conversation_active", true).putBoolean("standby_mode", false).apply()
         resetStandbyTimer()
         listenButton.text = "🎙"
         listenButton.contentDescription = "Oprește conversația"
@@ -1762,15 +1773,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             logDiagnostic("WHATSAPP: $sendResult")
             prefs.edit().putLong("matei_send_result_shown_at", sendAt).apply()
         }
-        if (conversationActive && !requestBusy && tts?.isSpeaking != true) {
+        if (conversationActive && !requestBusy && tts?.isSpeaking != true &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             restartPending = false
             scheduleListeningRestart(500)
         }
     }
 
     override fun onDestroy() {
-        conversationActive = false
-        standbyMode = false
+        // Păstrăm sesiunea la recrearea Activity; oprirea explicită o șterge în toggleConversation().
         mainHandler.removeCallbacksAndMessages(null)
         try { speechRecognizer?.destroy() } catch (_: Exception) {}
         speechRecognizer = null
