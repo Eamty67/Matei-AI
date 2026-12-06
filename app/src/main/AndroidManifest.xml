@@ -27,6 +27,18 @@
                 <action android:name="android.service.notification.NotificationListenerService"/>
             </intent-filter>
         </service>
+        <service
+            android:name="ro.atenaai.MateiAccessibilityService"
+            android:label="Matei - acces la aplicații"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/matei_accessibility_service"/>
+        </service>
         <service android:name="ro.atenaai.AtenaService" android:exported="false" android:foregroundServiceType="dataSync"/>
     </application>
 </manifest>
