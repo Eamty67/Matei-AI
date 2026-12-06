@@ -48,6 +48,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var conversationActive = false
     private var requestBusy = false
+    private var pendingStartAfterPermission = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val client = OkHttpClient.Builder().connectTimeout(25, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).build()
     private val prefs by lazy { getSharedPreferences("matei_private", MODE_PRIVATE) }
@@ -218,6 +219,27 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun apiKey(): String = keyBox.text.toString().trim().removePrefix("Bearer ").trim()
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 44 && pendingStartAfterPermission) {
+            pendingStartAfterPermission = false
+            val audioGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (audioGranted) {
+                // Continuă automat pornirea după ce utilizatorul aprobă microfonul.
+                mainHandler.postDelayed({
+                    if (!conversationActive) toggleConversation()
+                    else startDictation()
+                }, 350)
+            } else {
+                conversationActive = false
+                listenButton.text = "🎙"
+                listenButton.contentDescription = "Pornește conversația"
+                listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF45D6A0.toInt()) }
+                status.text = "Permisiunea pentru microfon a fost refuzată. Activeaz-o din Setări Android."
+            }
+        }
+    }
+
     private fun startDictation() {
         if (!conversationActive || requestBusy) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -287,10 +309,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         if (apiKey().isBlank()) { status.text = "Introdu și salvează cheia Groq înainte de pornire."; return }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingStartAfterPermission = true
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 44)
-            status.text = "Permite microfonul, apoi apasă PORNEȘTE."
+            status.text = "Aștept permisiunea pentru microfon. După aprobare, Matei pornește automat."
             return
         }
+        pendingStartAfterPermission = false
         conversationActive = true
         listenButton.text = "🎙"
         listenButton.contentDescription = "Oprește conversația"
