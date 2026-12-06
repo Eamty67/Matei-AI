@@ -84,6 +84,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
         // Rezervă zona barelor Android; controalele nu vor mai ajunge sub bara de navigare.
         tts = TextToSpeech(this, this)
         requestRuntimePermissions()
@@ -956,6 +960,37 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         return true
     }
 
+    private fun handleScreenCommand(prompt: String): Boolean {
+        val n = normalizeMessageCommand(prompt)
+        val closeScreen = listOf("inchide ecranul", "stinge ecranul", "opreste ecranul", "lock screen", "turn off screen").any { n.contains(it) }
+        val openScreen = listOf("deschide ecranul", "porneste ecranul", "aprinde ecranul", "open the screen", "open screen", "turn on screen", "wake the screen").any { n.contains(it) }
+        if (!closeScreen && !openScreen) return false
+        if (closeScreen) {
+            val locked = MateiAccessibilityService.lockScreen()
+            val reply = if (locked) "Închid ecranul. Matei rămâne pregătit pentru Atena." else "Nu pot bloca ecranul încă. Activează serviciul de accesibilitate Matei din Setări, apoi repetă comanda."
+            append("\nMatei: $reply\n")
+            speak(reply)
+            return true
+        }
+        try {
+            val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+            @Suppress("DEPRECATION")
+            val wake = pm.newWakeLock(
+                android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "MateiAI:VoiceScreenOn"
+            )
+            wake.acquire(5_000L)
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            val reply = "Ecranul este activ. Sunt aici, spune-mi!"
+            append("\nMatei: $reply\n")
+            speak(reply)
+        } catch (e: Exception) {
+            status.text = "Nu am putut aprinde ecranul: ${e.message}"
+            logDiagnostic("SCREEN ON ERROR: ${e.message}")
+        }
+        return true
+    }
+
     private fun handleAppCommand(prompt: String): Boolean {
         val text = prompt.trim()
         val lower = text.lowercase(Locale("ro", "RO"))
@@ -1382,6 +1417,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             listenButton.text = "🎙"
             listenButton.contentDescription = "Pornește conversația"
             listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF45D6A0.toInt()) }
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             status.text = "Conversația a fost oprită."
             return
         }
@@ -1400,6 +1436,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         listenButton.text = "🎙"
         listenButton.contentDescription = "Oprește conversația"
         listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF7888.toInt()) }
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         status.text = "Matei este activ. Vorbește natural."
         try { ContextCompat.startForegroundService(this, Intent(this, AtenaService::class.java).setAction(AtenaService.ACTION_ACTIVE)) } catch (_: Exception) {}
         startDictation()
@@ -1426,6 +1463,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             enterStandbyNow()
             return
         }
+        if (handleScreenCommand(prompt)) { question.setText(""); return }
         if (handlePendingCallConfirmation(prompt)) { question.setText(""); append("Tu: $prompt\\n"); return }
         if (handlePendingMessageConfirmation(prompt)) { question.setText(""); append("Tu: $prompt\\n"); return }
         if (isDeferredReadRequest(prompt)) {
