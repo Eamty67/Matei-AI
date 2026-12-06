@@ -1439,7 +1439,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         append("Tu: $prompt\n")
         logDiagnostic("AI: comanda a ajuns la Groq, nu a fost recunoscută ca acțiune locală: $prompt")
-        val needsWeb = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|astăzi|azi|mâine|live|scor|vreme|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele|actualitate|actualizat|actual|actuale|actuală|la minut|în timp real|in timp real|în direct|in direct|caută|cauta|verifică|verifica|internet|online|preț|pret|curs valutar|trafic|program|disponibilitate|deschis acum|ultima oră|ultima ora)\\b").containsMatchIn(prompt)
+        val needsWeb = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|live|scor|vreme|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele știri|actualitate|la minut|în timp real|in timp real|în direct|in direct|caută|cauta|verifică|verifica|pe internet|pe net|online|pe web|preț|pret|curs valutar|trafic|deschis acum|ultima oră|ultima ora)\\b").containsMatchIn(prompt)
         status.text = if (needsWeb) "Verific informațiile actuale..." else "Matei pregătește răspunsul..."
         requestBusy = true
         // Dialogul obișnuit folosește streaming; căutările web păstrează browser_search.
