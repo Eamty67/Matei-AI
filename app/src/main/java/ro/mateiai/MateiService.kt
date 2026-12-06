@@ -32,7 +32,9 @@ class AtenaService : Service() {
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
     private var standbyListening = false
-    private var preferOfflineWake = true
+    private var preferOfflineWake = false
+    private var consecutiveErrors = 0
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -43,7 +45,7 @@ class AtenaService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Matei AI", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "Matei AI", NotificationManager.IMPORTANCE_HIGH)
             )
         }
         val openIntent = Intent(this, MainActivity::class.java).apply {
@@ -116,17 +118,21 @@ class AtenaService : Service() {
                         listening = false
                         val languageUnavailable = error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
                             error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
-                        if (preferOfflineWake && languageUnavailable) {
-                            // Nu blocăm trezirea dacă telefonul nu are pachetul românesc offline.
+                        consecutiveErrors++
+                        if (!preferOfflineWake && (languageUnavailable || consecutiveErrors >= 4)) {
+                            preferOfflineWake = true
+                            consecutiveErrors = 0
+                            updateNotification("Repornez recunoașterea vocală în modul offline.")
+                        } else if (preferOfflineWake && languageUnavailable) {
                             preferOfflineWake = false
-                            updateNotification("Pachetul românesc offline nu este disponibil. Încerc recunoașterea Android online.")
-                            scheduleWakeRestart(250)
-                        } else {
-                            scheduleWakeRestart(700)
+                            consecutiveErrors = 0
+                            updateNotification("Modul offline nu este disponibil. Revin la recunoașterea online.")
                         }
+                        scheduleWakeRestart(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1200 else 700)
                     }
                     override fun onResults(results: Bundle?) {
                         listening = false
+                        consecutiveErrors = 0
                         val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull().orEmpty().trim()
                         val normalized = spoken.lowercase(Locale("ro", "RO"))
@@ -142,13 +148,14 @@ class AtenaService : Service() {
                             try { recognizer?.cancel() } catch (_: Exception) {}
                             try { recognizer?.destroy() } catch (_: Exception) {}
                             recognizer = null
+                            acquireScreenWakeLock()
                             val wakeIntent = Intent(this@AtenaService, MainActivity::class.java).apply {
                                 action = ACTION_WAKEWORD
                                 putExtra(EXTRA_SPOKEN, command)
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                             }
                             try { startActivity(wakeIntent) } catch (_: Exception) {
-                                updateNotification("Atena detectată. Deschide Matei pentru a continua.")
+                                showWakeNotification(wakeIntent)
                             }
                             updateNotification("Atena detectată. Matei a fost reactivat.")
                         } else {
@@ -194,6 +201,46 @@ class AtenaService : Service() {
         recognizer = null
     }
 
+    private fun acquireScreenWakeLock() {
+        try {
+            val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+            wakeLock = pm.newWakeLock(
+                android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "MateiAI:WakeOnAtena"
+            ).apply { acquire(8_000L) }
+        } catch (_: Exception) {}
+    }
+
+    private fun showWakeNotification(wakeIntent: Intent) {
+        val manager = getSystemService(NotificationManager::class.java)
+        val pending = PendingIntent.getActivity(
+            this, 18, wakeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+        )
+        val notification = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle("Atena te-a auzit!")
+                .setContentText("Atinge pentru a redeschide Matei.")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentIntent(pending)
+                .setFullScreenIntent(pending, true)
+                .setAutoCancel(true)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+                .setContentTitle("Atena te-a auzit!")
+                .setContentText("Atinge pentru a redeschide Matei.")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentIntent(pending)
+                .setFullScreenIntent(pending, true)
+                .setAutoCancel(true)
+                .build()
+        }
+        manager.notify(NOTIFICATION_ID + 1, notification)
+    }
+
     private fun updateNotification(message: String) {
         val manager = getSystemService(NotificationManager::class.java)
         val pendingIntent = PendingIntent.getActivity(
@@ -216,6 +263,8 @@ class AtenaService : Service() {
 
     override fun onDestroy() {
         stopWakeWordListening()
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+        wakeLock = null
         super.onDestroy()
     }
 
