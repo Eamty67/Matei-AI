@@ -32,6 +32,7 @@ class AtenaService : Service() {
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
     private var standbyListening = false
+    private var preferOfflineWake = true
 
     override fun onCreate() {
         super.onCreate()
@@ -113,7 +114,16 @@ class AtenaService : Service() {
                     override fun onEndOfSpeech() { listening = false }
                     override fun onError(error: Int) {
                         listening = false
-                        scheduleWakeRestart(700)
+                        val languageUnavailable = error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                            error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
+                        if (preferOfflineWake && languageUnavailable) {
+                            // Nu blocăm trezirea dacă telefonul nu are pachetul românesc offline.
+                            preferOfflineWake = false
+                            updateNotification("Pachetul românesc offline nu este disponibil. Încerc recunoașterea Android online.")
+                            scheduleWakeRestart(250)
+                        } else {
+                            scheduleWakeRestart(700)
+                        }
                     }
                     override fun onResults(results: Bundle?) {
                         listening = false
@@ -122,9 +132,11 @@ class AtenaService : Service() {
                         val normalized = spoken.lowercase(Locale("ro", "RO"))
                             .replace("ă", "a").replace("â", "a").replace("î", "i")
                             .replace("ș", "s").replace("ş", "s").replace("ț", "t").replace("ţ", "t")
-                        if (Regex("(^|\\s)atena($|\\s)").containsMatchIn(normalized)) {
+                            .replace(Regex("[^a-z0-9 ]"), " ")
+                            .replace(Regex("\\s+"), " ").trim()
+                        if (normalized.split(" ").any { it == "atena" }) {
                             standbyListening = false
-                            val command = spoken.replace(Regex("(?i)\\batena\\b[, ]*"), "").trim()
+                            val command = spoken.replace(Regex("(?i)\\batena\\b[,\\s.!?;:]*"), "").trim()
                             getSharedPreferences("atena_private", MODE_PRIVATE).edit()
                                 .putBoolean("standby_mode", false).apply()
                             try { recognizer?.cancel() } catch (_: Exception) {}
@@ -153,7 +165,7 @@ class AtenaService : Service() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ro-RO")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOfflineWake)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
