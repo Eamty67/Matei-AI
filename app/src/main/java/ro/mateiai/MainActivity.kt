@@ -157,35 +157,54 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val recent = history.takeLast(12)
         recent.forEach { messages.put(it) }
         messages.put(JSONObject().put("role", "user").put("content", prompt))
-        val body = JSONObject()
-            .put("model", model)
-            .put("messages", messages)
-            .put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
-            .put("tool_choice", "auto")
-            .put("temperature", 1)
-            .put("max_completion_tokens", 1200)
-            .put("reasoning_effort", "low")
-            .put("stream", false)
-        val request = Request.Builder()
-            .url("https://api.groq.com/openai/v1/chat/completions")
-            .addHeader("Authorization", "Bearer $key")
-            .addHeader("Content-Type", "application/json")
-            .post(body.toString().toRequestBody(jsonType)).build()
-        return client.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("Groq HTTP ${response.code}: ${raw.take(450)}")
-            val obj = JSONObject(raw)
-            val choices = obj.optJSONArray("choices") ?: throw IllegalStateException("Groq nu a returnat un răspuns.")
-            val message = choices.optJSONObject(0)?.optJSONObject("message") ?: throw IllegalStateException("Lipsește mesajul Groq.")
-            val answer = message.optString("content").trim()
-            if (answer.isBlank()) throw IllegalStateException("Groq nu a returnat text. Verifică limita modelului.")
-            synchronized(history) {
-                history.add(JSONObject().put("role", "user").put("content", prompt))
-                history.add(JSONObject().put("role", "assistant").put("content", answer))
-                while (history.size > 14) history.removeAt(0)
+
+        // Dacă modelul principal și-a epuizat limita zilnică, încearcă automat modele Groq alternative.
+        val models = listOf(model, "qwen/qwen3.8-27b", "openai/gpt-oss-120b")
+        var lastError = "Groq nu a returnat un răspuns."
+        for ((index, selectedModel) in models.withIndex()) {
+            val body = JSONObject()
+                .put("model", selectedModel)
+                .put("messages", messages)
+                .put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
+                .put("tool_choice", "auto")
+                .put("temperature", 1)
+                .put("max_completion_tokens", 900)
+                .put("reasoning_effort", "low")
+                .put("stream", false)
+            val request = Request.Builder()
+                .url("https://api.groq.com/openai/v1/chat/completions")
+                .addHeader("Authorization", "Bearer $key")
+                .addHeader("Content-Type", "application/json")
+                .post(body.toString().toRequestBody(jsonType)).build()
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val detail = try { JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty() } catch (_: Exception) { "" }
+                    lastError = "Groq HTTP ${response.code}: ${if (detail.isNotBlank()) detail else raw.take(250)}"
+                    if (response.code == 429 && index < models.lastIndex) {
+                        status.text = "Limita modelului ${selectedModel} atinsă. Încerc automat ${models[index + 1]}..."
+                    } else {
+                        throw IllegalStateException(lastError)
+                    }
+                } else {
+                    val obj = JSONObject(raw)
+                    val choices = obj.optJSONArray("choices") ?: throw IllegalStateException("Groq nu a returnat un răspuns.")
+                    val message = choices.optJSONObject(0)?.optJSONObject("message") ?: throw IllegalStateException("Lipsește mesajul Groq.")
+                    val answer = message.optString("content").trim()
+                    if (answer.isBlank()) throw IllegalStateException("Groq nu a returnat text.")
+                    synchronized(history) {
+                        history.add(JSONObject().put("role", "user").put("content", prompt))
+                        history.add(JSONObject().put("role", "assistant").put("content", answer))
+                        while (history.size > 14) history.removeAt(0)
+                    }
+                    if (selectedModel != model) {
+                        runOnUiThread { status.text = "Răspuns primit prin model alternativ: $selectedModel • căutare web" }
+                    }
+                    return answer
+                }
             }
-            answer
         }
+        throw IllegalStateException("Limita zilnică Groq a fost atinsă la toate modelele încercate. ${lastError}")
     }
 
     private fun testConnection() {
