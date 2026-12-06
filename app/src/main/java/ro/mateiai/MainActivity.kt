@@ -1527,7 +1527,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
                 @Deprecated("Deprecated by Android")
                 override fun onError(utteranceId: String?) {
-                    if (conversationActive) runOnUiThread { resetStandbyTimer(); scheduleListeningRestart(350) }
+                    if (!conversationActive) return
+                    runOnUiThread {
+                        if (utteranceId == "matei_standby") {
+                            // Chiar dacă motorul TTS nu poate rosti anunțul, intrăm totuși în standby.
+                            standbyMode = true
+                            status.text = "STANDBY • Spune «Atena» pentru reactivare."
+                            scheduleListeningRestart(250)
+                        } else {
+                            resetStandbyTimer()
+                            scheduleListeningRestart(350)
+                        }
+                    }
                 }
             })
         }
