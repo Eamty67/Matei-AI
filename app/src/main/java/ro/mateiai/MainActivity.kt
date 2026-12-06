@@ -460,7 +460,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val message = prefs.getString("pending_message_text", "") ?: ""
         if (number.isBlank() || message.isBlank()) {
             speak("Datele mesajului nu mai sunt disponibile. Repetă comanda.")
-            prefs.edit().clear().apply()
+            prefs.edit().remove("pending_message_confirmation").remove("pending_message_app")
+                .remove("pending_message_package").remove("pending_message_name")
+                .remove("pending_message_number").remove("pending_message_text").apply()
             return true
         }
         val digits = number.filter { it.isDigit() }
