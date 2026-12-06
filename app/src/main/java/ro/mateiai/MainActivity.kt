@@ -68,83 +68,114 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun buildScreen() {
-        val bg = 0xFF07111F.toInt()
         val panel = 0xFF122238.toInt()
         val cyan = 0xFF55D8E8.toInt()
         val green = 0xFF45D6A0.toInt()
-        fun rounded(color: Int, radius: Float = 22f, stroke: Int = 0): GradientDrawable =
+        fun rounded(color: Int, radius: Float = 18f, stroke: Int = 0): GradientDrawable =
             GradientDrawable().apply { setColor(color); cornerRadius = radius; if (stroke != 0) setStroke(2, stroke) }
         fun label(value: String, size: Float, color: Int, bold: Boolean = false) =
             TextView(this).apply { text = value; textSize = size; setTextColor(color); if (bold) setTypeface(null, Typeface.BOLD) }
 
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 18, 18, 14)
+            setPadding(12, 8, 12, 8)
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xFF091426.toInt(), 0xFF102B43.toInt(), 0xFF171B38.toInt()))
         }
         val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setPadding(12, 12, 12, 16)
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(4, 2, 4, 6)
         }
-        header.addView(label("MATEI AI", 27f, Color.WHITE, true))
-        header.addView(label("ASISTENT VOCAL • GROQ • INTERNET", 11f, cyan, true))
-        status = label("Pregătit. Apasă PORNEȘTE și vorbește natural.", 13f, 0xFFB8C9DD.toInt())
+        val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleBlock.addView(label("MATEI AI", 21f, Color.WHITE, true))
+        titleBlock.addView(label("ASISTENT VOCAL • GROQ • WEB", 10f, cyan, true))
+        header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(label("● ONLINE", 11f, green, true))
+        status = label("Pregătit. Apasă microfonul și vorbește.", 12f, 0xFFB8C9DD.toInt())
         status.gravity = Gravity.CENTER
-        status.setPadding(10, 12, 10, 12)
-        status.background = rounded(panel, 16f, 0xFF28435F.toInt())
+        status.setPadding(8, 8, 8, 8)
+        status.background = rounded(panel, 13f, 0xFF28435F.toInt())
 
         val settings = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = rounded(panel, 18f)
-            setPadding(12, 8, 12, 10)
+            orientation = LinearLayout.VERTICAL
+            background = rounded(panel, 15f)
+            setPadding(8, 3, 8, 5)
         }
         keyBox = EditText(this).apply {
-            hint = "Cheia Groq API (gsk_...)"; setSingleLine(true); inputType = 129
-            setTextColor(Color.WHITE); setHintTextColor(0xFF8FA7C2.toInt())
-            setText(prefs.getString("groq_key", "")); setPadding(8, 8, 8, 8)
+            hint = "Cheia Groq API (gsk_...)"
+            setSingleLine(true)
+            textSize = 13f
+            inputType = 129
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xFF8FA7C2.toInt())
+            setText(prefs.getString("groq_key", ""))
+            setPadding(6, 3, 6, 3)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF42617F.toInt())
         }
-        val keyButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val save = Button(this).apply { text = "SALVEAZĂ CHEIA"; setOnClickListener {
+        val keyButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val save = Button(this).apply { text = "SALVEAZĂ CHEIA"; textSize = 11f; minHeight = 38; setOnClickListener {
             val key = keyBox.text.toString().trim().removePrefix("Bearer ").trim()
             prefs.edit().putString("groq_key", key).apply()
-            status.text = if (key.isBlank()) "Introdu cheia Groq API." else "Cheia Groq este salvată în telefon."
+            status.text = if (key.isBlank()) "Introdu cheia Groq API." else "Cheia este salvată pe telefon."
         } }
-        val test = Button(this).apply { text = "TEST INTERNET"; setOnClickListener { testConnection() } }
+        val test = Button(this).apply { text = "TEST INTERNET"; textSize = 11f; minHeight = 38; setOnClickListener { testConnection() } }
         keyButtons.addView(save, LinearLayout.LayoutParams(0, -2, 1f))
         keyButtons.addView(test, LinearLayout.LayoutParams(0, -2, 1f))
-        settings.addView(keyBox); settings.addView(keyButtons)
+        settings.addView(keyBox)
+        settings.addView(keyButtons)
 
-        chatBox = label("Salut! Sunt Matei. Apasă PORNEȘTE CONVERSAȚIA și vorbește direct. Nu trebuie să apeși microfonul după fiecare întrebare.", 16f, 0xFFF2F6FC.toInt())
-        chatBox.setPadding(14, 14, 14, 14)
+        chatBox = label("Salut! Sunt Matei. Apasă microfonul o singură dată ca să începem. Vorbești, îți răspund cu voce, apoi te ascult din nou.", 15f, 0xFFF2F6FC.toInt())
+        chatBox.setPadding(12, 12, 12, 12)
         val chatCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = rounded(0xFF0D1C2E.toInt(), 20f, 0xFF29435E.toInt())
-            setPadding(5, 5, 5, 5)
+            orientation = LinearLayout.VERTICAL
+            background = rounded(0xFF0D1C2E.toInt(), 17f, 0xFF29435E.toInt())
+            setPadding(4, 4, 4, 4)
         }
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(chatBox) }
         chatCard.addView(scroll, LinearLayout.LayoutParams(-1, -1))
 
         question = EditText(this).apply {
-            hint = "Sau scrie aici..."; setTextColor(Color.WHITE); setHintTextColor(0xFF91A9C3.toInt())
-            setSingleLine(false); minLines = 1; maxLines = 3; setPadding(14, 10, 14, 10)
-            background = rounded(0xFF172A43.toInt(), 16f, 0xFF365472.toInt())
+            hint = "Sau scrie aici..."
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xFF91A9C3.toInt())
+            setSingleLine(false)
+            minLines = 1
+            maxLines = 2
+            setPadding(12, 7, 12, 7)
+            background = rounded(0xFF172A43.toInt(), 14f, 0xFF365472.toInt())
         }
-        val send = Button(this).apply { text = "TRIMITE"; setOnClickListener { sendQuestion() } }
+        val send = Button(this).apply {
+            text = "TRIMITE"
+            textSize = 11f
+            minHeight = 44
+            setOnClickListener { sendQuestion() }
+        }
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        inputRow.addView(question, LinearLayout.LayoutParams(0, -2, 1f))
+        inputRow.addView(send, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = 5 })
+
         listenButton = Button(this).apply {
-            text = "▶  PORNEȘTE CONVERSAȚIA"
-            textSize = 16f
+            text = "🎙  PORNEȘTE CONVERSAȚIA"
+            textSize = 17f
+            minHeight = 58
             setTextColor(0xFF06251F.toInt())
-            background = rounded(green, 28f)
-            setPadding(10, 15, 10, 15)
+            background = rounded(green, 25f)
+            setPadding(10, 10, 10, 10)
             setOnClickListener { toggleConversation() }
         }
 
         root.addView(header)
         root.addView(status)
-        root.addView(settings)
-        root.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = 12; bottomMargin = 10 })
-        root.addView(question)
-        root.addView(send)
-        root.addView(listenButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
+        root.addView(settings, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
+        root.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = 7; bottomMargin = 7 })
+        root.addView(inputRow)
+        root.addView(listenButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 5 })
         setContentView(root)
     }
 
@@ -211,7 +242,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             mainHandler.removeCallbacksAndMessages(null)
             try { speechRecognizer?.stopListening(); speechRecognizer?.cancel() } catch (_: Exception) {}
             tts?.stop()
-            listenButton.text = "▶  PORNEȘTE CONVERSAȚIA"
+            listenButton.text = "🎙  PORNEȘTE CONVERSAȚIA"
             listenButton.background = GradientDrawable().apply { setColor(0xFF45D6A0.toInt()); cornerRadius = 28f }
             status.text = "Conversația a fost oprită."
             return
@@ -258,9 +289,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun callGroq(key: String, prompt: String): String {
         val messages = JSONArray()
-        messages.put(JSONObject().put("role", "system").put("content",
-            "Ești Matei, asistentul AI personal al utilizatorului. Vorbești exclusiv în limba română, natural, direct și relevant pentru întrebarea exactă. Nu schimba subiectul și nu răspunde cu informații fără legătură. Pentru informații actuale, verifică online folosind browser_search. Nu inventa date, prețuri, cote sau evenimente. Dacă nu poți verifica ceva, spune clar. Răspunsurile sunt pentru voce: propoziții normale, fără Markdown, fără tabele, fără adrese web și fără simboluri decorative. Răspunde întâi la cerere, apoi explică pe scurt."
-        ))
+        val sportsQuestion = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|astăzi|azi|mâine|live|scor|atletico|real betis)\\b").containsMatchIn(prompt)
+        val systemPrompt = buildString {
+            append("Ești Matei, asistent AI personal. Răspunzi exclusiv în română, natural, direct și strict la întrebarea pusă. Nu schimba subiectul. Nu pretinde că ai căutat pe internet dacă nu ai folosit efectiv browser_search. Nu inventa informații, cote, rezultate, statistici sau surse. Dacă datele lipsesc sau sursele se contrazic, spune clar.")
+            append(" Pentru răspuns vocal folosește propoziții scurte și clare, fără Markdown, tabele sau URL-uri. Începe cu răspunsul direct.")
+            if (sportsQuestion) append(" Pentru întrebări despre fotbal, meciuri sau pariuri, caută obligatoriu pe web informații actuale pentru meciul exact: data și ora locală, competiția, forma recentă, absențe dacă sunt confirmate și cote 1X2 de la surse identificabile. Spune explicit sursa și momentul verificării dacă apar. Separă cota de probabilitatea implicită (100 împărțit la cotă) și explică faptul că probabilitatea implicită include marja casei; nu o numi șansă reală. Dacă poți calcula o estimare proprie, arată că este estimare și baza ei, nu certitudine. Nu garanta câștiguri și nu transforma cota într-o certitudine. Dacă nu găsești cote verificabile, spune că nu ai găsit, nu le aproxima.")
+        }
+        messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
         val recent = history.takeLast(12)
         recent.forEach { messages.put(it) }
         messages.put(JSONObject().put("role", "user").put("content", prompt))
@@ -274,9 +309,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 .put("model", selectedModel)
                 .put("messages", messages)
                 .put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
-                .put("tool_choice", "auto")
-                .put("temperature", 1)
-                .put("max_completion_tokens", 1200)
+                .put("tool_choice", if (sportsQuestion) "required" else "auto")
+                .put("citation_options", "enabled")
+                .put("temperature", 0.4)
+                .put("max_completion_tokens", 1600)
                 .put("reasoning_effort", "low")
                 .put("stream", false)
             val request = Request.Builder()
