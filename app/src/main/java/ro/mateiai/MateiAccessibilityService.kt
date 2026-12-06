@@ -12,6 +12,15 @@ import android.view.accessibility.AccessibilityNodeInfo
  * conversației în mai multe etape, deci nu presupunem că editorul există la primul eveniment.
  */
 class MateiAccessibilityService : AccessibilityService() {
+    companion object {
+        @Volatile private var activeInstance: MateiAccessibilityService? = null
+        fun lockScreen(): Boolean = activeInstance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
+    }
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        activeInstance = this
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private var sendAttempts = 0
     private var sendInProgress = false
@@ -193,6 +202,7 @@ class MateiAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
