@@ -261,27 +261,44 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         ViewCompat.requestApplyInsets(root)
     }
 
+    private var notificationKeysAfterSpeech: Set<String> = emptySet()
+
+    private fun removePendingNotifications(keys: Set<String>) {
+        if (keys.isEmpty()) return
+        val prefs = getSharedPreferences("atena_notifications", MODE_PRIVATE)
+        val old = try { JSONArray(prefs.getString("pending", "[]")) } catch (_: Exception) { JSONArray() }
+        val updated = JSONArray()
+        for (i in 0 until old.length()) {
+            val item = old.optJSONObject(i) ?: continue
+            if (!keys.contains(item.optString("key"))) updated.put(item)
+        }
+        prefs.edit().putString("pending", updated.toString()).apply()
+        notificationKeysAfterSpeech = emptySet()
+    }
+
     private fun readDeferredNotifications() {
         val raw = getSharedPreferences("atena_notifications", MODE_PRIVATE).getString("pending", "[]") ?: "[]"
-        val items = try { org.json.JSONArray(raw) } catch (_: Exception) { org.json.JSONArray() }
+        val items = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
         if (items.length() == 0) {
             val reply = "Nu ai notificări amânate."
-            append("\\nAtena: $reply\\n")
+            append("\\nMatei: $reply\\n")
             speak(reply)
             return
         }
         val lines = mutableListOf<String>()
+        val keys = linkedSetOf<String>()
         for (i in 0 until items.length()) {
             val item = items.optJSONObject(i) ?: continue
             val app = item.optString("app", "o aplicație")
-            val title = item.optString("title", "")
+            val title = item.optString("title", "expeditor necunoscut")
             val body = item.optString("text", "")
             val detail = listOf(title, body).filter { it.isNotBlank() }.distinct().joinToString(". ")
-            lines.add("$app: ${detail.ifBlank { "notificare nouă" }}")
+            lines.add("$app, de la $title: ${detail.ifBlank { "conținutul nu este disponibil în notificare" }}")
+            item.optString("key").takeIf { it.isNotBlank() }?.let { keys.add(it) }
         }
-        getSharedPreferences("atena_notifications", MODE_PRIVATE).edit().putString("pending", "[]").apply()
+        notificationKeysAfterSpeech = keys
         val reply = "Ai ${lines.size} notificări amânate. " + lines.joinToString(". ")
-        append("\\nAtena: $reply\\n")
+        append("\\nMatei: $reply\\n")
         speak(reply)
     }
 
@@ -290,7 +307,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val items = try { JSONArray(prefs.getString("pending", "[]")) } catch (_: Exception) { JSONArray() }
         if (items.length() == 0) {
             val reply = "Nu am niciun mesaj nou în așteptare."
-            append("\\nAtena: $reply\\n")
+            append("\\nMatei: $reply\\n")
             speak(reply)
             return
         }
@@ -300,81 +317,115 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val sender = item.optString("title", "expeditor necunoscut")
         val body = item.optString("text", "")
         val reply = if (body.isBlank() || body == sender) {
-            "Notificare de la $sender în $app. Aplicația nu a furnizat conținutul mesajului în notificare."
+            "Notificare de la $sender în $app. Android nu a transmis conținutul mesajului în notificare."
         } else {
             "Mesaj de la $sender în $app. $body"
         }
-        val updated = JSONArray()
-        for (i in 0 until items.length() - 1) items.optJSONObject(i)?.let { updated.put(it) }
-        prefs.edit().putString("pending", updated.toString()).apply()
-        append("\\nAtena: $reply\\n")
+        notificationKeysAfterSpeech = item.optString("key").takeIf { it.isNotBlank() }?.let { setOf(it) } ?: emptySet()
+        append("\\nMatei: $reply\\n")
         speak(reply)
     }
 
     private fun handleAppCommand(prompt: String): Boolean {
         val text = prompt.trim()
         val lower = text.lowercase(Locale("ro", "RO"))
-        if (!(lower.startsWith("deschide") || lower.startsWith("pornește") ||
-              lower.startsWith("porneste") || lower.startsWith("caută") || lower.startsWith("cauta") ||
-              lower.startsWith("du-mă") || lower.startsWith("du ma"))) return false
+        val actionCommand = Regex("(?i)^(deschide|pornește|porneste|caută|cauta|redă|reda|pune|ascultă|asculta|vreau să ascult|vreau sa ascult|du-mă|du ma|creează|creeaza|calculează|calculeaza|găsește|gaseste|trimite|expediază|expediaza|scrie)\\b").containsMatchIn(text)
+        val hasYouTube = lower.contains("youtube") || lower.contains("you tube")
+        val hasRouteIntent = listOf("cursă", "cursa", "traseu", "rută", "ruta", "navighează", "navigheaza", "du-mă", "du ma", "mergi la", "ajung la").any { lower.contains(it) }
+        val hasNavigationApp = lower.contains("waze") || lower.contains("google maps") || lower.contains("maps")
+        val hasMessageIntent = listOf("trimite mesaj", "trimite un mesaj", "scrie mesaj", "expediază mesaj", "expediaza mesaj", "dă mesaj", "da mesaj").any { lower.contains(it) }
+        if (!actionCommand && !hasYouTube && !hasRouteIntent && !hasMessageIntent && !hasNavigationApp) return false
 
         try {
-            val routeRequest = lower.contains("cursă") || lower.contains("cursa") || lower.contains("traseu") || lower.contains("navighează") || lower.contains("navigheaza")
-            if (routeRequest) {
-                val target = text.substringAfter(" către ", "").ifBlank {
-                    text.substringAfter(" catre ", "").ifBlank { text.substringAfter(" la ", "") }
-                }.trim().removeSuffix(" te rog").trim()
+            if (hasMessageIntent) {
+                val message = text.substringAfter(":", "").ifBlank {
+                    text.substringAfter("mesaj", "").replace(Regex("(?i)^\\s*(către|catre|lui|lui|pe whatsapp|pe messenger|pe facebook|pe tiktok|pe sms)?\\s*"), "")
+                }.trim().removeSuffix("te rog").trim()
+                if (message.isBlank()) {
+                    speak("Spune-mi și textul mesajului pe care vrei să îl trimit.")
+                    return true
+                }
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, message)
+                }
+                when {
+                    lower.contains("whatsapp") -> intent.setPackage("com.whatsapp")
+                    lower.contains("messenger") || lower.contains("facebook") -> intent.setPackage("com.facebook.orca")
+                    lower.contains("tiktok") -> intent.setPackage("com.zhiliaoapp.musically")
+                    lower.contains("sms") || lower.contains("mesaj text") -> {
+                        val sms = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:")).putExtra("sms_body", message)
+                        startActivity(sms)
+                        status.text = "Am deschis SMS cu textul pregătit. Verifică destinatarul și apasă Trimite."
+                        return true
+                    }
+                }
+                try {
+                    startActivity(if (intent.resolveActivity(packageManager) != null) intent else Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message), "Alege aplicația pentru mesaj"))
+                    status.text = "Textul este pregătit în aplicația de mesaje. Alege conversația și confirmă trimiterea."
+                } catch (_: Exception) {
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message), "Trimite mesajul"))
+                    status.text = "Alege aplicația și confirmă trimiterea mesajului."
+                }
+                return true
+            }
+
+            if (hasYouTube) {
+                val query = text
+                    .replace(Regex("(?i)\\b(youtube|you tube|te rog|caută|cauta|redă|reda|pune|ascultă|asculta|vreau să ascult|vreau sa ascult|melodia|melodie|muzica|muzică|clipul|clip)\\b"), " ")
+                    .replace(Regex("(?i)\\b(pe|de pe)\\b"), " ")
+                    .replace(Regex("\\s+"), " ").trim()
+                if (query.isBlank()) {
+                    speak("Spune-mi numele melodiei pe care vrei să o caut pe YouTube.")
+                    return true
+                }
+                val uri = android.net.Uri.parse("https://www.youtube.com/results?search_query=" + java.net.URLEncoder.encode(query, "UTF-8"))
+                val youtubeIntent = Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.youtube")
+                if (youtubeIntent.resolveActivity(packageManager) != null) startActivity(youtubeIntent)
+                else startActivity(Intent(Intent.ACTION_VIEW, uri))
+                status.text = "Caut pe YouTube: $query"
+                return true
+            }
+
+            if (hasRouteIntent || (hasNavigationApp && (lower.contains("către") || lower.contains("catre") || lower.contains("spre") || lower.contains(" la ")))) {
+                val target = Regex("(?i)(?:către|catre|spre|până la|pana la|la)\\s+(.+)$")
+                    .find(text)?.groupValues?.getOrNull(1)
+                    ?.replace(Regex("(?i)\\b(te rog|cu waze|pe waze|în waze|in waze|cu google maps|pe google maps)\\b"), "")
+                    ?.trim()?.trimEnd('.', ',', ' ')
+                    .orEmpty()
                 if (target.isBlank()) {
-                    speak("Spune-mi destinația, de exemplu: caută o cursă către Hotel X.")
+                    speak("Spune-mi destinația, de exemplu: creează o cursă către Ploiești.")
                     return true
                 }
                 startRouteFromCurrentLocation(target, lower.contains("waze"), lower.contains("maps") || lower.contains("google maps"))
                 return true
             }
-            val destination = text.substringAfter(" către ", "").ifBlank {
-                text.substringAfter(" la ", "").takeIf { lower.contains("waze") || lower.contains("maps") }.orEmpty()
-            }.trim()
+
             if (lower.contains("waze")) {
-                val uri = if (destination.isNotBlank())
-                    android.net.Uri.parse("https://waze.com/ul?q=" + java.net.URLEncoder.encode(destination, "UTF-8") + "&navigate=yes")
-                else android.net.Uri.parse("https://waze.com/")
-                startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                status.text = "Am deschis Waze" + if (destination.isNotBlank()) " pentru $destination." else "."
+                val uri = android.net.Uri.parse("https://waze.com/")
+                val intent = Intent(Intent.ACTION_VIEW, uri).setPackage("com.waze")
+                if (intent.resolveActivity(packageManager) != null) startActivity(intent) else startActivity(Intent(Intent.ACTION_VIEW, uri))
+                status.text = "Am deschis Waze."
                 return true
             }
             if (lower.contains("google maps") || lower.contains("maps") || lower.contains("hartă") || lower.contains("harta")) {
-                val uri = if (destination.isNotBlank())
-                    android.net.Uri.parse("google.navigation:q=" + java.net.URLEncoder.encode(destination, "UTF-8"))
-                else android.net.Uri.parse("geo:0,0?q=")
+                val uri = android.net.Uri.parse("geo:0,0?q=")
                 val intent = Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.apps.maps")
-                startActivity(intent)
-                status.text = "Am deschis Google Maps" + if (destination.isNotBlank()) " către $destination." else "."
-                return true
-            }
-            if (lower.contains("youtube")) {
-                val query = text.substringAfter("youtube", "").replace(Regex("(?i)^\\s*(caută|cauta|deschide)?\\s*"), "").trim()
-                val uri = if (query.isNotBlank())
-                    android.net.Uri.parse("https://www.youtube.com/results?search_query=" + java.net.URLEncoder.encode(query, "UTF-8"))
-                else android.net.Uri.parse("https://www.youtube.com/")
-                startActivity(Intent(Intent.ACTION_VIEW, uri))
-                status.text = "Am deschis YouTube" + if (query.isNotBlank()) " și am căutat $query." else "."
+                if (intent.resolveActivity(packageManager) != null) startActivity(intent) else startActivity(Intent(Intent.ACTION_VIEW, uri))
+                status.text = "Am deschis Google Maps."
                 return true
             }
             if (lower.contains("fișier") || lower.contains("fisier") || lower.contains("document") || lower.contains("pdf")) {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                }
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }
                 startActivity(Intent.createChooser(intent, "Alege fișierul pentru Matei"))
                 status.text = "Alege fișierul pe care vrei să-l deschid."
                 return true
             }
             val appName = text.replace(Regex("(?i)^(deschide|pornește|porneste)\\s+"), "").trim()
-            val launchIntent = packageManager.getInstalledApplications(0)
-                .firstOrNull { info ->
-                    packageManager.getApplicationLabel(info).toString().equals(appName, true) ||
+            val launchIntent = packageManager.getInstalledApplications(0).firstOrNull { info ->
+                packageManager.getApplicationLabel(info).toString().equals(appName, true) ||
                     packageManager.getApplicationLabel(info).toString().contains(appName, true)
-                }?.let { packageManager.getLaunchIntentForPackage(it.packageName) }
+            }?.let { packageManager.getLaunchIntentForPackage(it.packageName) }
             if (launchIntent != null) {
                 startActivity(launchIntent)
                 status.text = "Am deschis $appName."
@@ -384,8 +435,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
             return true
         } catch (e: Exception) {
-            status.text = "Nu am putut deschide aplicația: ${e.message ?: "eroare"}"
-            speak("Nu am putut deschide aplicația solicitată.")
+            status.text = "Nu am putut executa comanda: ${e.message ?: "eroare"}"
+            speak("Nu am putut executa comanda solicitată. Verifică dacă aplicația este instalată.")
             return true
         }
     }
@@ -669,16 +720,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (prompt.isBlank() || requestBusy) return
         mainHandler.removeCallbacks(standbyRunnable)
         val normalized = prompt.lowercase(Locale("ro", "RO"))
-        if ((normalized.contains("citește") || normalized.contains("citeste")) &&
-            (normalized.contains("amânat") || normalized.contains("amanat") || normalized.contains("notific") || normalized.contains("mesajele"))) {
+        val asksDeferred = (normalized.contains("citește") || normalized.contains("citeste") || normalized.contains("citește-mi") || normalized.contains("citeste-mi")) &&
+            (normalized.contains("amânat") || normalized.contains("amanat") || normalized.contains("amânate") || normalized.contains("amanate") || normalized.contains("notific") || normalized.contains("mesajele"))
+        val confirmsRead = (normalized.contains("citește acum") || normalized.contains("citeste acum") ||
+            normalized.contains("da citește") || normalized.contains("da citeste") ||
+            normalized == "citește" || normalized == "citeste" || normalized == "acum" ||
+            normalized.contains("citește mesaj") || normalized.contains("citeste mesaj") ||
+            normalized.contains("citește-l") || normalized.contains("citeste-l"))
+        if (asksDeferred) {
             question.setText("")
             append("Tu: $prompt\\n")
             readDeferredNotifications()
             return
         }
-        if ((normalized.contains("citește acum") || normalized.contains("citeste acum") ||
-             normalized.contains("da, citește") || normalized.contains("da citeste")) &&
-            !normalized.contains("amânat") && !normalized.contains("amanat")) {
+        if (confirmsRead && !normalized.contains("amânat") && !normalized.contains("amanat")) {
             question.setText("")
             append("Tu: $prompt\\n")
             readLatestPendingNotification()
@@ -868,9 +923,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
+                    if (utteranceId == "atena_reply" && notificationKeysAfterSpeech.isNotEmpty()) {
+                        val keys = notificationKeysAfterSpeech
+                        runOnUiThread { removePendingNotifications(keys) }
+                    }
                     if (utteranceId == "matei_standby" && conversationActive) runOnUiThread {
                         standbyMode = true
-                        status.text = "STANDBY • Spune «Athena» pentru reactivare."
+                        status.text = "STANDBY • Spune «Matei» pentru reactivare."
                         scheduleListeningRestart(250)
                     } else if (utteranceId == "atena_reply" && conversationActive) runOnUiThread {
                         resetStandbyTimer()
