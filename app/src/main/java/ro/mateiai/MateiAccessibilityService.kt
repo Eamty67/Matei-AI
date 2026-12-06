@@ -121,35 +121,38 @@ class MateiAccessibilityService : AccessibilityService() {
     }
 
     private fun findMessageEditor(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        // Preferă identificatorii și indiciile specifice câmpului de compunere,
-        // evitând bara de căutare sau alte câmpuri editabile din ecran.
-        return findEditorRecursive(root, false)
+        val candidates = mutableListOf<AccessibilityNodeInfo>()
+        collectEditableNodes(root, candidates)
+        if (candidates.isEmpty()) return null
+
+        fun score(node: AccessibilityNodeInfo): Int {
+            val id = node.viewIdResourceName?.lowercase().orEmpty()
+            val hint = node.hintText?.toString()?.lowercase().orEmpty()
+            val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
+            var value = 0
+            if (id.contains("entry") || id.contains("message")) value += 100
+            if (hint.contains("message") || hint.contains("mesaj")) value += 80
+            if (desc.contains("message") || desc.contains("mesaj")) value += 60
+            // Câmpul de compunere WhatsApp este de regulă cel mai jos din fereastră.
+            value += (node.boundsInScreen.bottom / 20).coerceAtMost(50)
+            return value
+        }
+        val selected = candidates.maxByOrNull { score(it) }
+        candidates.filter { it !== selected }.forEach { it.recycle() }
+        return selected
     }
 
-    private fun findEditorRecursive(node: AccessibilityNodeInfo, fallbackAllowed: Boolean): AccessibilityNodeInfo? {
+    private fun collectEditableNodes(node: AccessibilityNodeInfo, output: MutableList<AccessibilityNodeInfo>) {
         val className = node.className?.toString()?.lowercase().orEmpty()
-        val viewId = node.viewIdResourceName?.lowercase().orEmpty()
-        val hint = node.hintText?.toString()?.lowercase().orEmpty()
-        val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
-        val specific = viewId.contains("entry") || viewId.contains("message") ||
-            hint.contains("message") || hint.contains("mesaj") ||
-            desc.contains("message") || desc.contains("mesaj")
         val editable = node.isEditable || className.contains("edittext")
-        if (specific && editable && node.isEnabled && node.isVisibleToUser) {
-            return AccessibilityNodeInfo.obtain(node)
+        if (editable && node.isEnabled && node.isVisibleToUser) {
+            output.add(AccessibilityNodeInfo.obtain(node))
         }
-
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            val found = findEditorRecursive(child, fallbackAllowed)
+            collectEditableNodes(child, output)
             child.recycle()
-            if (found != null) return found
         }
-        // Fallback numai la un singur editor vizibil, după ce căutarea specifică nu a găsit nimic.
-        if (fallbackAllowed && editable && node.isEnabled && node.isVisibleToUser) {
-            return AccessibilityNodeInfo.obtain(node)
-        }
-        return null
     }
 
     private fun clickSend(root: AccessibilityNodeInfo): Boolean {
