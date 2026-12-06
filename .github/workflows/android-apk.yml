@@ -15,8 +15,6 @@ concurrency:
 
 jobs:
   build:
-    # Do not create an APK with a disposable runner-generated signing key.
-    if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
