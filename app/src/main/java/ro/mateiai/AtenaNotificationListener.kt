@@ -87,7 +87,7 @@ class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.On
 
         // Anunțăm o singură dată expeditorul; conținutul se citește numai după acord.
         val sender = title.ifBlank { "un expeditor necunoscut" }
-        val prompt = "Ai primit un mesaj de la $sender. Îl citesc acum sau mai târziu?"
+        val prompt = "Ai primit un mesaj în $appName de la $sender. Îl citesc acum sau mai târziu?"
         announcementPrefs.edit().putString("last_signature", signature).putLong("last_at", now).apply()
         if (ready) speaker?.speak(prompt, TextToSpeech.QUEUE_FLUSH, null, "matei_notification_${sbn.postTime}")
     }
