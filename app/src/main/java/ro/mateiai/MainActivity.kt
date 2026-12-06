@@ -63,7 +63,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             restartPending = false
             try { speechRecognizer?.cancel() } catch (_: Exception) {}
             status.text = "Matei intră în standby."
-            tts?.speak("Matei a trecut în standby. Aștept comanda vocală pentru reactivare.", TextToSpeech.QUEUE_FLUSH, null, "matei_standby")
+            tts?.speak("Am trecut în standby. Spune Atena pentru reactivare.", TextToSpeech.QUEUE_FLUSH, null, "matei_standby")
         }
     }
     private var tts: TextToSpeech? = null
@@ -1121,7 +1121,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     recognizer.setRecognitionListener(object : RecognitionListener {
                         override fun onReadyForSpeech(params: Bundle?) {
                             status.text = if (standbyMode) "STANDBY • Aștept «Atena»" else "MATEI TE ASCULTĂ • Vorbește natural"
-                            if (!standbyMode) resetStandbyTimer()
+                            // Nu resetăm aici: recunoașterea se poate reporni periodic în tăcere.
                         }
                         override fun onBeginningOfSpeech() {
                             if (!standbyMode) mainHandler.removeCallbacks(standbyRunnable)
@@ -1129,7 +1129,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         }
                         override fun onRmsChanged(rmsdB: Float) {}
                         override fun onBufferReceived(buffer: ByteArray?) {}
-                        override fun onEndOfSpeech() { status.text = "Am auzit. Pregătesc răspunsul…" }
+                        override fun onEndOfSpeech() {
+                            if (!standbyMode) resetStandbyTimer()
+                            status.text = "Am auzit. Pregătesc răspunsul…"
+                        }
                         override fun onError(error: Int) {
                             if (conversationActive && !requestBusy) {
                                 // Erorile de recunoaștere nu sunt activitate vocală.
@@ -1212,7 +1215,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun resetStandbyTimer() {
         mainHandler.removeCallbacks(standbyRunnable)
-        if (conversationActive && !requestBusy && !standbyMode) mainHandler.postDelayed(standbyRunnable, 30_000L)
+        if (conversationActive && !requestBusy && !standbyMode) mainHandler.postDelayed(standbyRunnable, 20_000L)
     }
 
     private fun scheduleListeningRestart(delayMs: Long) {
@@ -1492,7 +1495,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     }
                     if (utteranceId == "matei_standby" && conversationActive) runOnUiThread {
                         standbyMode = true
-                        status.text = "STANDBY • Spune «Matei» pentru reactivare."
+                        status.text = "STANDBY • Spune «Atena» pentru reactivare."
                         scheduleListeningRestart(250)
                     } else if (utteranceId == "matei_reply" && conversationActive) runOnUiThread {
                         resetStandbyTimer()
