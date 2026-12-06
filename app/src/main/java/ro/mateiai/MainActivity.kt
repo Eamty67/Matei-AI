@@ -473,7 +473,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             else -> digits
         }
         prefs.edit().putBoolean("matei_send_armed", true).putString("matei_send_package", pkg)
-            .putString("matei_send_text", message).apply()
+            .putString("matei_send_text", message).putLong("matei_send_armed_at", System.currentTimeMillis()).apply()
         try {
             val uri = if (app == "WhatsApp") {
                 android.net.Uri.parse("https://wa.me/$international?text=" + java.net.URLEncoder.encode(message, "UTF-8"))
@@ -519,6 +519,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     speak("Spune-mi numele melodiei pe care vrei să o caut pe YouTube.")
                     return true
                 }
+                prefs.edit().putBoolean("matei_youtube_autoplay", true).apply()
                 val uri = android.net.Uri.parse("https://www.youtube.com/results?search_query=" + java.net.URLEncoder.encode(query, "UTF-8"))
                 val youtubeIntent = Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.youtube")
                 if (youtubeIntent.resolveActivity(packageManager) != null) startActivity(youtubeIntent)
