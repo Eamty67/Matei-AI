@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: matei-ai-apk-${{ github.ref }}
+  group: matei-ai-native-apk-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -18,41 +18,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Checkout AI HUB source
+      - name: Checkout standalone Matei AI
         uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
 
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
-
-      - name: Validate Expo project
-        run: npx expo config --type public
-
-      - name: Generate Android project
-        run: npx expo prebuild --platform android --non-interactive --clean
-
-      - name: Set up Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Build release APK
-        working-directory: android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-      - name: Upload APK
+      - name: Build standalone Android APK
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Upload Matei AI APK
         uses: actions/upload-artifact@v4
         with:
-          name: Matei-AI-APK
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: Matei-AI-Standalone-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
