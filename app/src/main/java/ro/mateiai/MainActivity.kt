@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         standbyMode = prefs.getBoolean("standby_mode", false)
         buildScreen()
         loadConversationHistory()
+        if (intent?.action == AtenaService.ACTION_WAKEWORD) handleWakeIntent(intent)
         if (conversationActive) {
             listenButton.contentDescription = "Oprește conversația"
             listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF7888.toInt()) }
@@ -1807,19 +1808,22 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun handleWakeIntent(intent: Intent?) {
+        if (intent?.action != AtenaService.ACTION_WAKEWORD || !conversationActive) return
+        standbyMode = false
+        prefs.edit().putBoolean("standby_mode", false).apply()
+        status.text = "Atena detectată. Sunt aici și te ascult."
+        val command = intent.getStringExtra(AtenaService.EXTRA_SPOKEN).orEmpty().trim()
+        if (command.isNotBlank()) {
+            question.setText(command)
+            sendQuestion()
+        } else speak("Sunt aici. Te ascult.")
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action == AtenaService.ACTION_WAKEWORD && conversationActive) {
-            standbyMode = false
-            prefs.edit().putBoolean("standby_mode", false).apply()
-            status.text = "Atena detectată. Sunt aici și te ascult."
-            val command = intent.getStringExtra(AtenaService.EXTRA_SPOKEN).orEmpty().trim()
-            if (command.isNotBlank()) {
-                question.setText(command)
-                sendQuestion()
-            } else speak("Sunt aici. Te ascult.")
-        }
+        handleWakeIntent(intent)
     }
 
     override fun onResume() {
