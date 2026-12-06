@@ -95,7 +95,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (conversationActive) {
             listenButton.contentDescription = "Oprește conversația"
             listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF7888.toInt()) }
-            status.text = if (standbyMode) "STANDBY • Spune «Atena» pentru reactivare." else "Matei a reluat sesiunea vocală."
+            status.text = if (standbyMode) "😴 STANDBY • Am urechile ciulite! Spune «Atena» și sar înapoi." else "Matei a revenit. Hai, ce punem la cale? 😎"
         }
     }
 
@@ -155,13 +155,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleBlock.addView(label("✨ MATEI AI", 25f, white, true))
-        titleBlock.addView(label("ASISTENTUL TĂU. CU CHEF DE VORBĂ. 😎", 9f, cyan, true))
+        titleBlock.addView(label("🤖 PRIETENUL TĂU DIGITAL • GLUME ȘI TREABĂ 🎉", 9f, cyan, true))
         header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
         val settingsButton = actionButton("⚙ SETĂRI", lilac) { openMateiSettings() }
         header.addView(settingsButton)
         header.addView(pill("● ONLINE", mint))
 
-        status = label("Salut! Sunt aici. Spune-mi ce facem azi! 👋", 13f, white, true).apply {
+        status = label("Salut! Sunt Matei — cu bateriile la 100% și glumele la purtător! 😄", 13f, white, true).apply {
             gravity = Gravity.CENTER
             setPadding(12, 12, 12, 12)
             background = rounded(0xFF263B67.toInt(), 18f, cyan)
@@ -183,7 +183,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             setPadding(12, 10, 12, 10)
             background = rounded(0xFF26345C.toInt(), 20f, lilac)
         }
-        notificationsCard.addView(label("📬 MESaje ȘI NOTIFICĂRI", 12f, lilac, true))
+        notificationsCard.addView(label("📬 MESAJE & NOTIFICĂRI", 12f, lilac, true))
         val notificationActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -260,14 +260,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         settings.addView(keyButtons)
         content.addView(settings, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 9 })
 
-        chatBox = label("Salut! Sunt Matei! 🤖\n\nApasă microfonul o singură dată ca să începem. Vorbești, îți răspund cu voce, apoi te ascult din nou. Hai să-i dăm drumul! 🚀", 15f, white)
+        chatBox = label("Salut! Sunt Matei! 🤖\n\nApasă microfonul și intrăm în acțiune. Vorbești, îți răspund cu voce, apoi te ascult din nou. Iar dacă mă strigi «Atena», sar din standby mai repede decât o pisică după laser! 🐈⚡", 15f, white)
         chatBox.setPadding(14, 14, 14, 14)
         val chatCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(0xFF18294D.toInt(), 21f, lilac)
             setPadding(5, 5, 5, 5)
         }
-        chatCard.addView(label("💬 DISCUȚIA NOASTRĂ", 11f, lilac, true).apply { setPadding(9, 7, 9, 5) })
+        chatCard.addView(label("💬 DISCUȚIA NOASTRĂ • TU VORBEȘTI, EU MĂ PRIND 😄", 11f, lilac, true).apply { setPadding(9, 7, 9, 5) })
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             addView(chatBox)
@@ -1237,7 +1237,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).also { recognizer ->
                     recognizer.setRecognitionListener(object : RecognitionListener {
                         override fun onReadyForSpeech(params: Bundle?) {
-                            status.text = if (standbyMode) "STANDBY • Aștept «Atena»" else "MATEI TE ASCULTĂ • Vorbește natural"
+                            status.text = if (standbyMode) "😴 STANDBY • Aștept «Atena»" else "MATEI TE ASCULTĂ • Vorbește natural"
                             // Nu resetăm aici: recunoașterea se poate reporni periodic în tăcere.
                         }
                         override fun onBeginningOfSpeech() {
@@ -1265,7 +1265,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                                     standbyMode = false
                                     prefs.edit().putBoolean("standby_mode", false).apply()
                                     val command = spoken.replace(Regex("(?i)\\batena\\b[, ]*"), "").trim()
-                                    status.text = "Atena a reactivat Matei. Te ascult."
+                                    status.text = "🎉 Atena m-a trezit! Sunt aici, spune-mi tot!"
                                     resetStandbyTimer()
                                     if (command.isNotBlank()) {
                                         question.setText(command)
@@ -1339,7 +1339,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         standbyMode = true
         prefs.edit().putBoolean("standby_mode", true).apply()
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
-        status.text = "STANDBY • Aștept local cuvântul «Atena»."
+        status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena»!"
         if (ttsReady) {
             val result = tts?.speak("Am intrat în standby. Spune Atena ca să mă reactivezi.", TextToSpeech.QUEUE_FLUSH, null, "matei_standby")
             if (result == TextToSpeech.ERROR) startStandbyWakeService()
@@ -1357,7 +1357,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun resetStandbyTimer() {
         mainHandler.removeCallbacks(standbyRunnable)
-        if (conversationActive && !standbyMode) mainHandler.postDelayed(standbyRunnable, 20_000L)
+        if (conversationActive && !standbyMode) mainHandler.postDelayed(standbyRunnable, 30_000L)
     }
 
     private fun scheduleListeningRestart(delayMs: Long) {
@@ -1807,7 +1807,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     }
                     if (utteranceId == "matei_standby" && conversationActive) runOnUiThread {
                         standbyMode = true
-                        status.text = "STANDBY • Aștept local cuvântul «Atena»."
+                        status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena»!"
                         startStandbyWakeService()
                     } else if (utteranceId == "matei_reply" && conversationActive) runOnUiThread {
                         resetStandbyTimer()
@@ -1826,7 +1826,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         if (utteranceId == "matei_standby") {
                             // Chiar dacă motorul TTS nu poate rosti anunțul, intrăm totuși în standby.
                             standbyMode = true
-                            status.text = "STANDBY • Aștept local cuvântul «Atena»."
+                            status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena»!"
                             startStandbyWakeService()
                         } else {
                             resetStandbyTimer()
@@ -1842,7 +1842,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (intent?.action != AtenaService.ACTION_WAKEWORD || !conversationActive) return
         standbyMode = false
         prefs.edit().putBoolean("standby_mode", false).apply()
-        status.text = "Atena detectată. Sunt aici și te ascult."
+        try { stopService(Intent(this, AtenaService::class.java)) } catch (_: Exception) {}
+        status.text = "🎉 Atena m-a trezit! Sunt aici, spune-mi tot!"
         val command = intent.getStringExtra(AtenaService.EXTRA_SPOKEN).orEmpty().trim()
         if (command.isNotBlank()) {
             question.setText(command)
@@ -1864,6 +1865,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (!sendResult.isNullOrBlank() && sendAt > shownAt) {
             logDiagnostic("WHATSAPP: $sendResult")
             prefs.edit().putLong("matei_send_result_shown_at", sendAt).apply()
+        }
+        // Dacă serviciul a detectat „Atena”, dar Android a amânat deschiderea ecranului,
+        // sincronizăm starea salvată imediat ce utilizatorul revine în aplicație.
+        val savedStandby = prefs.getBoolean("standby_mode", standbyMode)
+        if (conversationActive && standbyMode && !savedStandby) {
+            standbyMode = false
+            try { stopService(Intent(this, AtenaService::class.java)) } catch (_: Exception) {}
+            status.text = "🎉 Atena m-a trezit! Sunt aici, spune-mi tot!"
         }
         if (conversationActive && !standbyMode && !requestBusy && tts?.isSpeaking != true &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
