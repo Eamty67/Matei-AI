@@ -212,7 +212,7 @@ export default function App() {
       try{
         const voices=await Speech.getAvailableVoicesAsync();
         const romanianVoices=(voices||[]).filter(v=>String(v.language||'').toLowerCase().startsWith('ro'));
-        const maleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='female')||romanianVoices.find(v=>/male|masculin|bărbat|man/i.test(String(v.name||'')+' '+String(v.identifier||'')));
+        const maleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='male')||romanianVoices.find(v=>/male|masculin|bărbat|man/i.test(String(v.name||'')+' '+String(v.identifier||'')));
         Speech.speak(spokenAnswer,{language:'ro-RO',...(maleVoice?.identifier?{voice:maleVoice.identifier}:{}),rate:1.12,pitch:0.92,onDone:finishMateiSpeech,onStopped:finishMateiSpeech,onError:finishMateiSpeech});
       }catch(_){Speech.speak(spokenAnswer,{language:'ro-RO',rate:1.12,pitch:0.92,onDone:finishMateiSpeech,onError:finishMateiSpeech});}
     }catch(e){
