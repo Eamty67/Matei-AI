@@ -212,8 +212,16 @@ export default function App() {
       try{
         const voices=await Speech.getAvailableVoicesAsync();
         const romanianVoices=(voices||[]).filter(v=>String(v.language||'').toLowerCase().startsWith('ro'));
-        const maleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='male')||romanianVoices.find(v=>/male|masculin|bărbat|man/i.test(String(v.name||'')+' '+String(v.identifier||'')));
-        Speech.speak(spokenAnswer,{language:'ro-RO',...(maleVoice?.identifier?{voice:maleVoice.identifier}:{}),rate:1.12,pitch:0.92,onDone:finishMateiSpeech,onStopped:finishMateiSpeech,onError:finishMateiSpeech});
+        const voiceInfo=(v)=>String((v.name||'')+' '+(v.identifier||'')).toLowerCase();
+        const isFemaleVoice=(v)=>/female|feminin|femeie|woman|alina/i.test(voiceInfo(v))||String(v.gender||'').toLowerCase()==='female';
+        const maleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='male'&&!isFemaleVoice(v))
+          ||romanianVoices.find(v=>!isFemaleVoice(v)&&/(^|[^a-z])(male|masculin|bărbat|man)([^a-z]|$)|emil|andrei/i.test(voiceInfo(v)));
+        if(maleVoice?.identifier){
+          Speech.speak(spokenAnswer,{language:'ro-RO',voice:maleVoice.identifier,rate:1.08,pitch:0.82,onDone:finishMateiSpeech,onStopped:finishMateiSpeech,onError:finishMateiSpeech});
+        }else{
+          setMateiStatus('Telefonul nu are instalată o voce masculină română. Activează/instalează vocea română Emil sau Andrei în setările Text-to-speech.');
+          Speech.speak(spokenAnswer,{language:'ro-RO',rate:1.0,pitch:0.72,onDone:finishMateiSpeech,onStopped:finishMateiSpeech,onError:finishMateiSpeech});
+        }
       }catch(_){Speech.speak(spokenAnswer,{language:'ro-RO',rate:1.12,pitch:0.92,onDone:finishMateiSpeech,onError:finishMateiSpeech});}
     }catch(e){
       const message=String(e.message||e);setMateiStatus('Eroare Groq: '+message);
