@@ -966,10 +966,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val openScreen = listOf("deschide ecranul", "porneste ecranul", "aprinde ecranul", "open the screen", "open screen", "turn on screen", "wake the screen").any { n.contains(it) }
         if (!closeScreen && !openScreen) return false
         if (closeScreen) {
-            val locked = MateiAccessibilityService.lockScreen()
-            val reply = if (locked) "Închid ecranul. Matei rămâne pregătit pentru Atena." else "Nu pot bloca ecranul încă. Activează serviciul de accesibilitate Matei din Setări, apoi repetă comanda."
-            append("\nMatei: $reply\n")
-            speak(reply)
+            if (!isMateiAccessibilityEnabled()) {
+                speak("Pentru a închide ecranul, activează serviciul de accesibilitate Matei din Setări.")
+                return true
+            }
+            // Intrăm întâi în standby ca serviciul permanent să poată auzi „Atena”
+            // după ce ecranul se stinge. Nu lăsăm microfonul activității să fie singurul ascultător.
+            enterStandbyNow()
+            mainHandler.postDelayed({
+                if (!MateiAccessibilityService.lockScreen()) {
+                    logDiagnostic("SCREEN OFF: Android nu a permis blocarea ecranului prin AccessibilityService.")
+                }
+            }, 2400L)
             return true
         }
         try {
