@@ -134,7 +134,9 @@ class MateiAccessibilityService : AccessibilityService() {
             if (hint.contains("message") || hint.contains("mesaj")) value += 80
             if (desc.contains("message") || desc.contains("mesaj")) value += 60
             // Câmpul de compunere WhatsApp este de regulă cel mai jos din fereastră.
-            value += (node.boundsInScreen.bottom / 20).coerceAtMost(50)
+            val bounds = android.graphics.Rect()
+            node.getBoundsInScreen(bounds)
+            value += (bounds.bottom / 20).coerceAtMost(50)
             return value
         }
         val selected = candidates.maxByOrNull { score(it) }
