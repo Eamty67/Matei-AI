@@ -47,6 +47,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var chatBox: TextView
     private lateinit var question: EditText
     private lateinit var status: TextView
+    private lateinit var debugBox: TextView
     private lateinit var listenButton: Button
     private lateinit var stopVoiceButton: Button
     private var speechRecognizer: SpeechRecognizer? = null
@@ -125,6 +126,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         status.gravity = Gravity.CENTER
         status.setPadding(8, 8, 8, 8)
         status.background = rounded(panel, 13f, 0xFF28435F.toInt())
+        debugBox = label(prefs.getString("matei_debug_log", "JURNAL ERORI ȘI ACȚIUNI: nimic de raportat") ?: "JURNAL ERORI ȘI ACȚIUNI: nimic de raportat", 10f, 0xFFFFD078.toInt())
+        debugBox.setPadding(8, 6, 8, 6)
+        debugBox.background = rounded(0xFF1B2636.toInt(), 10f, 0xFF66512C.toInt())
+        debugBox.isTextSelectable = true
 
         val settings = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -207,6 +212,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         root.addView(header)
         root.addView(status)
+        root.addView(debugBox, LinearLayout.LayoutParams(-1, (72 * resources.displayMetrics.density).toInt()).apply { topMargin = 4 })
         val notificationActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -372,6 +378,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
 
+    private fun logDiagnostic(message: String) {
+        val stamp = java.text.SimpleDateFormat("HH:mm:ss", Locale("ro", "RO")).format(java.util.Date())
+        val old = prefs.getString("matei_debug_log", "") ?: ""
+        val lines = (old.lines().filter { it.isNotBlank() } + "$stamp  $message").takeLast(12)
+        val saved = lines.joinToString("\n")
+        prefs.edit().putString("matei_debug_log", saved).apply()
+        if (::debugBox.isInitialized) debugBox.text = saved
+    }
+
     private fun prepareConfirmedMessage(command: String): Boolean {
         val raw = command.trim()
         val low = raw.lowercase(Locale("ro", "RO"))
@@ -388,10 +403,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             "TikTok" -> "com.zhiliaoapp.musically"
             else -> "com.google.android.apps.messaging"
         }
-        val recipient = Regex("(?i)(?:către|catre|lui|lui\\s+)\\s*(.+?)(?=\\s+(?:pe\\s+)?(?:whatsapp|messenger|facebook|tiktok|sms)\\b|\\s*:)").find(raw)?.groupValues?.getOrNull(1)?.trim()
-            ?: Regex("(?i)(?:whatsapp|messenger|facebook|tiktok|sms)\\s+(?:către|catre)\\s+(.+?)(?=\\s*:)").find(raw)?.groupValues?.getOrNull(1)?.trim()
+        val recipient = Regex("(?i)(?:către|catre|lui)\\s+(.+?)(?=\\s+(?:pe\\s+)?(?:whatsapp|messenger|facebook|tiktok|sms)\\b|:|$)").find(raw)?.groupValues?.getOrNull(1)?.trim()
+            ?: Regex("(?i)(?:whatsapp|messenger|facebook|tiktok|sms)\\s+(?:către|catre|lui)\\s+(.+?)(?=:|$)").find(raw)?.groupValues?.getOrNull(1)?.trim()
         val message = raw.substringAfter(":", "").trim()
+            .replace(Regex("(?i)^(?:pe\\s+)?(?:whatsapp|messenger|facebook|tiktok|sms)\\s*:\\s*"), "")
+            .trim()
         if (recipient.isNullOrBlank() || message.isBlank()) {
+            logDiagnostic("MESAJ: nu am putut separa destinatarul și textul. Comandă: $raw")
             speak("Spune aplicația, numele destinatarului și textul mesajului după două puncte. De exemplu: trimite pe WhatsApp către Marina 1: Ajung în zece minute.")
             return true
         }
@@ -417,6 +435,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         } catch (_: Exception) {}
         if (matches.isEmpty()) {
+            logDiagnostic("MESAJ: contactul '$recipient' nu a fost găsit în agendă.")
             speak("Nu găsesc contactul $recipient în agendă. Verifică numele sau salvează numărul în contacte.")
             return true
         }
@@ -425,6 +444,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return true
         }
         val (name, number) = matches.first()
+        logDiagnostic("MESAJ: destinatar identificat '$name', aplicație $app. Aștept confirmarea.")
         prefs.edit().putString("pending_message_app", app)
             .putString("pending_message_package", appPackage)
             .putString("pending_message_name", name)
@@ -439,9 +459,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun prepareConfirmedCall(command: String): Boolean {
         val raw = command.trim()
-        val target = Regex("(?i)^(?:te rog\\s+)?(?:sună|suna|apelează|apeleaza|formează|formeaza)(?:-l|-o)?\\s+(?:(?:pe|la|către|catre|lui)\\s+)?(.+)$")
+        val target = Regex("(?i)^(?:(?:te rog|poți să|poti sa|vreau să|vreau sa)\\s+)*(?:sună|suna|apelează|apeleaza|formează|formeaza|dă un telefon|da un telefon)(?:-l|-o)?\\s+(?:(?:pe|la|către|catre|lui)\\s+)?(.+)$")
             .find(raw)?.groupValues?.getOrNull(1)?.trim()?.trimEnd('.', ',', ' ')
         if (target.isNullOrBlank()) {
+            logDiagnostic("APEL: comanda nu a putut fi interpretată: $raw")
             speak("Spune numele persoanei sau numărul de telefon. De exemplu: sună pe Marina.")
             return true
         }
@@ -478,6 +499,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
             } catch (_: Exception) {}
             if (matches.isEmpty()) {
+                logDiagnostic("APEL: contactul '$target' nu a fost găsit în agendă.")
                 speak("Nu găsesc contactul $target în agendă. Verifică numele sau spune numărul.")
                 return true
             }
@@ -488,6 +510,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             name = matches.first().first
             number = matches.first().second
         }
+        logDiagnostic("APEL: destinatar identificat '$name' ($number). Aștept confirmarea vocală.")
         prefs.edit().putString("pending_call_name", name)
             .putString("pending_call_number", number)
             .putBoolean("pending_call_confirmation", true).apply()
@@ -545,11 +568,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         try {
             val intent = Intent(Intent.ACTION_CALL, android.net.Uri.fromParts("tel", number, null))
             startActivity(intent)
+            logDiagnostic("APEL: Android a acceptat deschiderea apelului către $name ($number).")
             status.text = "Apel în curs către $name."
             append("\\nMatei: Apelez $name.\\n")
             clearPendingCall()
-        } catch (_: Exception) {
-            speak("Nu am putut iniția apelul către $name. Verifică permisiunea pentru telefon.")
+        } catch (e: Exception) {
+            logDiagnostic("APEL EȘUAT către $name: ${e.javaClass.simpleName}: ${e.message ?: "fără detalii"}")
+            speak("Nu am putut iniția apelul către $name. Am păstrat eroarea în jurnalul de pe ecran.")
         }
     }
 
@@ -588,11 +613,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             digits.startsWith("40") -> digits
             else -> digits
         }
-        prefs.edit().putBoolean("matei_send_armed", true).putString("matei_send_package", pkg)
-            .putString("matei_send_text", message).putLong("matei_send_armed_at", System.currentTimeMillis()).apply()
+        prefs.edit().putBoolean("matei_send_armed", app == "WhatsApp").putBoolean("matei_send_clicked", false)
+            .putString("matei_send_package", pkg).putString("matei_send_text", message)
+            .putString("matei_send_result", "Aștept deschiderea aplicației $app")
+            .putLong("matei_send_armed_at", System.currentTimeMillis()).apply()
+        logDiagnostic("MESAJ: confirmat pentru $name în $app. Deschid aplicația cu textul: $message")
         try {
             val uri = if (app == "WhatsApp") {
-                android.net.Uri.parse("https://wa.me/$international?text=" + java.net.URLEncoder.encode(message, "UTF-8"))
+                android.net.Uri.parse("whatsapp://send").buildUpon()
+                    .appendQueryParameter("phone", international)
+                    .appendQueryParameter("text", message).build()
             } else if (app == "SMS") {
                 android.net.Uri.parse("smsto:$number").buildUpon().appendQueryParameter("sms_body", message).build()
             } else {
@@ -600,14 +630,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 speak("$app nu permite o trimitere automată sigură pe această versiune. Am păstrat confirmarea, dar nu voi pretinde că mesajul a fost trimis.")
                 return true
             }
-            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            status.text = "Am deschis conversația cu $name după confirmarea ta. Verific trimiterea prin aplicație."
+            val launch = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (app == "WhatsApp") launch.setPackage("com.whatsapp")
+            if (launch.resolveActivity(packageManager) == null) throw IllegalStateException("Aplicația $app nu este instalată sau nu acceptă linkul de trimitere.")
+            startActivity(launch)
+            logDiagnostic("MESAJ: conversația $name deschisă în $app. Textul este verificat de serviciul de accesibilitate înainte de apăsarea Trimite.")
+            status.text = "Am deschis conversația cu $name. Verific textul înainte de trimitere."
             prefs.edit().remove("pending_message_confirmation").remove("pending_message_app")
                 .remove("pending_message_package").remove("pending_message_name")
                 .remove("pending_message_number").remove("pending_message_text").apply()
         } catch (e: Exception) {
-            prefs.edit().putBoolean("matei_send_armed", false).apply()
-            speak("Nu am putut deschide conversația. Mesajul nu a fost trimis.")
+            prefs.edit().putBoolean("matei_send_armed", false).putString("matei_send_result", "NU TRIMIS: ${e.javaClass.simpleName}: ${e.message ?: "eroare fără detalii"}").apply()
+            logDiagnostic("MESAJ EȘUAT: ${e.javaClass.simpleName}: ${e.message ?: "eroare fără detalii"}")
+            status.text = "MESAJ NETRIMIS — vezi jurnalul de erori de pe ecran."
+            speak("Nu am putut deschide conversația. Mesajul nu a fost trimis. Eroarea rămâne afișată.")
         }
         return true
     }
@@ -621,7 +657,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val hasNavigationApp = lower.contains("waze") || lower.contains("google maps") || lower.contains("maps")
         val hasMessageIntent = (lower.contains("mesaj") && (lower.contains("trimite") || lower.contains("scrie") || lower.contains("expedia"))) ||
             listOf("trimite pe whatsapp", "trimite pe messenger", "trimite pe facebook", "trimite pe tiktok", "trimite sms").any { lower.contains(it) }
-        val hasCallIntent = Regex("(?i)^(?:te rog\\s+)?(?:sună|suna|apelează|apeleaza|formează|formeaza)(?:-l|-o)?\\s+").containsMatchIn(text)
+        val hasCallIntent = Regex("(?i)\\b(?:sună|suna|apelează|apeleaza|formează|formeaza|dă un telefon|da un telefon)\\b").containsMatchIn(text)
         if (!actionCommand && !hasYouTube && !hasRouteIntent && !hasMessageIntent && !hasNavigationApp && !hasCallIntent) return false
 
         try {
@@ -694,8 +730,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
             return true
         } catch (e: Exception) {
+            logDiagnostic("COMANDĂ EȘUATĂ '$text': ${e.javaClass.simpleName}: ${e.message ?: "fără detalii"}")
             status.text = "Nu am putut executa comanda: ${e.message ?: "eroare"}"
-            speak("Nu am putut executa comanda solicitată. Verifică dacă aplicația este instalată.")
+            speak("Nu am putut executa comanda solicitată. Am păstrat eroarea pe ecran.")
             return true
         }
     }
@@ -1036,6 +1073,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         question.setText("")
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         append("Tu: $prompt\n")
+        logDiagnostic("AI: comanda a ajuns la Groq, nu a fost recunoscută ca acțiune locală: $prompt")
         status.text = "Matei caută pe internet și pregătește răspunsul..."
         requestBusy = true
         speak("Am înțeles. Verific acum și îți răspund.")
@@ -1049,6 +1087,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             } catch (e: Exception) {
                 requestBusy = false
                 status.text = "Eroare conexiune: " + (e.message ?: "necunoscută")
+                logDiagnostic("GROQ/WEB EROARE: ${e.javaClass.simpleName}: ${e.message ?: "fără detalii"}")
                 val detail = (e.message ?: "eroare necunoscută").replace(Regex("gsk_[A-Za-z0-9_-]+"), "[cheie ascunsă]")
                 append("\nMatei: Nu am putut răspunde. Detalii: $detail\n")
                 speakQueued("Nu am reușit să obțin răspunsul. Verifică mesajul de eroare afișat.")
@@ -1243,6 +1282,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onResume() {
         super.onResume()
+        val sendResult = prefs.getString("matei_send_result", null)
+        val sendAt = prefs.getLong("matei_send_result_at", 0L)
+        val shownAt = prefs.getLong("matei_send_result_shown_at", 0L)
+        if (!sendResult.isNullOrBlank() && sendAt > shownAt) {
+            logDiagnostic("WHATSAPP: $sendResult")
+            prefs.edit().putLong("matei_send_result_shown_at", sendAt).apply()
+        }
         if (conversationActive && !requestBusy && tts?.isSpeaking != true) {
             restartPending = false
             scheduleListeningRestart(500)
