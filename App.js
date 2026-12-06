@@ -180,7 +180,7 @@ export default function App() {
     mateiBusyRef.current=true;setMateiBusy(true);setMateiStatus('Matei caută și pregătește răspunsul…');
     try{ExpoSpeechRecognitionModule.stop();}catch(_){}
     try{
-      const systemMessage={role:'system',content:'Ești Matei, asistenta vocală personală a utilizatorului. Vorbești exclusiv în română, natural, direct și relevant pentru întrebarea exactă. Nu schimba subiectul și nu răspunde cu text fără legătură. Pentru analiza unui meci: identifică întâi meciul cerut, verifică online prin browser_search forma recentă, poziția în clasament, ultimele rezultate, absențele disponibile, confruntările directe și cotele reale dacă sunt publicate; apoi oferă o analiză clară, argumentată și o concluzie prudentă. Dacă lipsește numele meciului sau datele nu pot fi verificate, cere o singură clarificare sau spune exact ce nu ai putut verifica; nu inventa. Răspunsurile sunt pentru voce: folosește numai propoziții normale, fără Markdown, fără liste, fără tabele, fără bare verticale, fără cratime decorative, fără marcaje de citare și fără adrese web. Nu rosti simboluri sau formatare. Răspunde întâi la cerere, apoi explică pe scurt.'};
+      const systemMessage={role:'system',content:'Ești Matei, asistentul vocal personal al utilizatorului. Vorbești exclusiv în română, natural, direct și relevant pentru întrebarea exactă. Nu schimba subiectul și nu răspunde cu text fără legătură. Pentru analiza unui meci: identifică întâi meciul cerut, verifică online prin browser_search forma recentă, poziția în clasament, ultimele rezultate, absențele disponibile, confruntările directe și cotele reale dacă sunt publicate; apoi oferă o analiză clară, argumentată și o concluzie prudentă. Dacă lipsește numele meciului sau datele nu pot fi verificate, cere o singură clarificare sau spune exact ce nu ai putut verifica; nu inventa. Răspunsurile sunt pentru voce: folosește numai propoziții normale, fără Markdown, fără liste, fără tabele, fără bare verticale, fără cratime decorative, fără marcaje de citare și fără adrese web. Nu rosti simboluri sau formatare. Răspunde întâi la cerere, apoi explică pe scurt.'};
       const recentHistory=mateiHistoryRef.current.slice(-12);
       const needsWebSearch=/\b(azi|astăzi|acum|vreme|meteo|prognoz|temperatur|plou|ninso|știri|noutăț|actual|ultim|live|curs valutar|preț|program tv|trafic|rezultat|clasament|meci|fotbal|cotă|cote)\b/i.test(question);
       const input=[systemMessage,...recentHistory,{role:'user',content:question}];
@@ -194,12 +194,20 @@ export default function App() {
         reasoning:{effort:'low'},
         ...(needsWebSearch?{tools:[{type:'browser_search'}],tool_choice:'auto'}:{})
       };
-      const response=await fetch('https://api.groq.com/openai/v1/responses',{
-        method:'POST',
-        headers:{'Content-Type':'application/json','Authorization':'Bearer '+groqKey.trim()},
-        body:JSON.stringify(requestBody)
-      });
-      const data=await response.json();
+      const sendGroqRequest=async body=>{
+        const res=await fetch('https://api.groq.com/openai/v1/responses',{
+          method:'POST',
+          headers:{'Content-Type':'application/json','Authorization':'Bearer '+groqKey.trim()},
+          body:JSON.stringify(body)
+        });
+        const json=await res.json();
+        return {res,json};
+      };
+      let {res:response,json:data}=await sendGroqRequest(requestBody);
+      if(!response.ok && needsWebSearch && /tool choice is required|did not call a tool|tool.*required/i.test(String(data.error?.message||''))){
+        const retryBody={...requestBody,tool_choice:'auto'};
+        ({res:response,json:data}=await sendGroqRequest(retryBody));
+      }
       if(!response.ok)throw new Error(data.error?.message||('Eroare Groq HTTP '+response.status));
       const answer=String(data.output_text||(data.output||[]).filter(item=>item.type==='message'&&item.role==='assistant').flatMap(item=>item.content||[]).filter(part=>part.type==='output_text'&&part.text).map(part=>part.text).join('\\n')||'').trim();
       if(!answer)throw new Error('Groq nu a returnat un răspuns text. Verifică limita API sau modelul disponibil.');
@@ -217,12 +225,17 @@ export default function App() {
         const maleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='male'&&!isFemaleVoice(v))
           ||romanianVoices.find(v=>!isFemaleVoice(v)&&/(^|[^a-z])(male|masculin|bărbat|man)([^a-z]|$)|emil|andrei/i.test(voiceInfo(v)));
         if(maleVoice?.identifier){
-          Speech.speak(spokenAnswer,{language:'ro-RO',voice:maleVoice.identifier,rate:1.08,pitch:0.82,onDone:finishMateiSpeech,onStopped:finishMateiSpeech,onError:finishMateiSpeech});
+          Speech.speak(spokenAnswer,{language:'ro-RO',voice:maleVoice.identifier,rate:1.0,pitch:1.0,onDone:finishMateiSpeech,onStopped:finishMateiSpeech,onError:finishMateiSpeech});
         }else{
-          setMateiStatus('Telefonul nu are instalată o voce masculină română. Activează/instalează vocea română Emil sau Andrei în setările Text-to-speech.');
-          Speech.speak(spokenAnswer,{language:'ro-RO',rate:1.0,pitch:0.72,onDone:finishMateiSpeech,onStopped:finishMateiSpeech,onError:finishMateiSpeech});
+          setMateiStatus('Nu am găsit o voce masculină română instalată. În Android, instalează vocea română masculină Emil/Andrei în Setări > Gestionare generală > Text transformat în vorbire, apoi redeschide Matei. Nu voi înlocui vocea lui Matei cu una feminină.');
+          mateiBusyRef.current=false;setMateiBusy(false);
+          if(mateiActiveRef.current){clearTimeout(mateiRestartRef.current);mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),350);}
         }
-      }catch(_){Speech.speak(spokenAnswer,{language:'ro-RO',rate:1.12,pitch:0.92,onDone:finishMateiSpeech,onError:finishMateiSpeech});}
+      }catch(e){
+        setMateiStatus('Eroare la inițializarea vocii românești: '+String(e.message||e));
+        mateiBusyRef.current=false;setMateiBusy(false);
+        if(mateiActiveRef.current){clearTimeout(mateiRestartRef.current);mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),350);}
+      }
     }catch(e){
       const message=String(e.message||e);setMateiStatus('Eroare Groq: '+message);
       mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();
@@ -262,7 +275,7 @@ export default function App() {
     try{
       const response=await fetch('https://api.groq.com/openai/v1/responses',{
         method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
-        body:JSON.stringify({model:'openai/gpt-oss-20b',input:'Caută pe internet și verifică data curentă și o informație recentă despre România. Răspunde în limba română, foarte scurt, și spune ce ai verificat.',tools:[{type:'browser_search'}],tool_choice:'auto',max_output_tokens:500,reasoning:{effort:'low'}})
+        body:JSON.stringify({model:'openai/gpt-oss-20b',input:'Folosește obligatoriu browser_search pentru a căuta pe internet. Nu răspunde din memorie. Verifică data curentă și o informație recentă despre România. Răspunde în limba română, foarte scurt, și spune ce ai verificat.',tools:[{type:'browser_search'}],tool_choice:'required',max_output_tokens:500,reasoning:{effort:'low'}})
       });
       const data=await response.json();if(!response.ok)throw new Error(data.error?.message||('Eroare HTTP '+response.status));
       const answer=String(data.output_text||(data.output||[]).filter(item=>item.type==='message'&&item.role==='assistant').flatMap(item=>item.content||[]).filter(part=>part.type==='output_text'&&part.text).map(part=>part.text).join('\\n')||'').trim();if(!answer)throw new Error('Groq nu a returnat răspunsul după căutarea web.');
