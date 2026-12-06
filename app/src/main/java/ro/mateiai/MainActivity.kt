@@ -58,14 +58,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var restartPending = false
     private var standbyMode = false
-    private val standbyRunnable = Runnable {
-        if (!conversationActive || standbyMode) return@Runnable
-        if (requestBusy) {
-            // Nu pierdem trecerea în standby dacă un răspuns încă se procesează.
-            mainHandler.postDelayed(this, 2_000L)
-            return@Runnable
+    private val standbyRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!conversationActive || standbyMode) return
+            if (requestBusy) {
+                // Nu pierdem trecerea în standby dacă un răspuns încă se procesează.
+                mainHandler.postDelayed(this, 2_000L)
+                return
+            }
+            enterStandbyNow()
         }
-        enterStandbyNow()
     }
     private var tts: TextToSpeech? = null
     private var ttsReady = false
