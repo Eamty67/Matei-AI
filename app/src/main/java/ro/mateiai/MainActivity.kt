@@ -59,12 +59,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var restartPending = false
     private var standbyMode = false
     private val standbyRunnable = Runnable {
-        if (conversationActive && !requestBusy && !standbyMode) {
-            restartPending = false
-            try { speechRecognizer?.cancel() } catch (_: Exception) {}
-            status.text = "Matei intră în standby."
-            tts?.speak("Am trecut în standby. Spune Atena pentru reactivare.", TextToSpeech.QUEUE_FLUSH, null, "matei_standby")
+        if (!conversationActive || standbyMode) return@Runnable
+        if (requestBusy) {
+            // Nu pierdem trecerea în standby dacă un răspuns încă se procesează.
+            mainHandler.postDelayed(this, 2_000L)
+            return@Runnable
         }
+        enterStandbyNow()
     }
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -1232,31 +1233,41 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val normalized = text.lowercase(Locale("ro", "RO"))
             .replace("ă", "a").replace("â", "a").replace("î", "i")
             .replace("ș", "s").replace("ş", "s").replace("ț", "t").replace("ţ", "t")
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ").trim()
         return normalized.contains("standby") ||
+            normalized.contains("stand by") ||
             normalized.contains("intra in asteptare") ||
             normalized.contains("treci in asteptare") ||
-            normalized.contains("intra in standby") ||
-            normalized.contains("treci in standby")
+            normalized.contains("pune te in asteptare") ||
+            normalized.contains("intra in modul asteptare") ||
+            normalized.contains("treci in modul asteptare")
     }
 
     private fun enterStandbyNow() {
-        if (!conversationActive || requestBusy || standbyMode) return
+        if (!conversationActive || standbyMode) return
+        if (requestBusy) {
+            mainHandler.removeCallbacks(standbyRunnable)
+            mainHandler.postDelayed(standbyRunnable, 2_000L)
+            status.text = "Standby imediat după terminarea răspunsului."
+            return
+        }
         mainHandler.removeCallbacks(standbyRunnable)
         restartPending = false
+        standbyMode = true
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
-        status.text = "Matei intră în standby."
+        status.text = "STANDBY • Spune «Atena» pentru reactivare."
         if (ttsReady) {
-            tts?.speak("Am intrat în standby. Spune Atena ca să mă reactivezi.", TextToSpeech.QUEUE_FLUSH, null, "matei_standby")
+            val result = tts?.speak("Am intrat în standby. Spune Atena ca să mă reactivezi.", TextToSpeech.QUEUE_FLUSH, null, "matei_standby")
+            if (result == TextToSpeech.ERROR) scheduleListeningRestart(300)
         } else {
-            standbyMode = true
-            status.text = "STANDBY • Spune «Atena» pentru reactivare."
             scheduleListeningRestart(250)
         }
     }
 
     private fun resetStandbyTimer() {
         mainHandler.removeCallbacks(standbyRunnable)
-        if (conversationActive && !requestBusy && !standbyMode) mainHandler.postDelayed(standbyRunnable, 20_000L)
+        if (conversationActive && !standbyMode) mainHandler.postDelayed(standbyRunnable, 20_000L)
     }
 
     private fun scheduleListeningRestart(delayMs: Long) {
