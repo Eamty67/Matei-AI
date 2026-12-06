@@ -483,14 +483,21 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun isLatestReadRequest(value: String): Boolean {
         val n = normalizeMessageCommand(value)
         if (isDeferredReadRequest(value)) return false
+        val asksRead = n.contains("citeste") || n.contains("citesc") ||
+            n.contains("citeste l") || n.contains("citeste-l")
         val asksEmail = n.contains("email") || n.contains("e mail") || n.contains("mail")
-        return n == "citeste" || n == "citesc" || n == "citeste acum" || n == "citesc acum" ||
-            n == "acum" || n.contains("citeste mesaj") || n.contains("citeste mi mesaj") ||
-            n.contains("citeste email") || n.contains("citeste e mail") || n.contains("citeste mail") ||
-            n.contains("citeste ultimul email") || n.contains("citeste ultimul mail") ||
-            (asksEmail && (n.contains("citeste") || n.contains("citesc") || n.contains("ultimul"))) ||
+        val asksMessage = n.contains("mesaj") || n.contains("continut") || n.contains("mail")
+        return n == "citeste" || n == "citesc" || n == "acum" ||
+            n == "citeste acum" || n == "citesc acum" ||
+            n == "citeste l" || n == "citeste l acum" || n == "citeste l acum te rog" ||
+            (asksRead && (asksEmail || asksMessage || n.contains("l acum") || n.contains("l te rog"))) ||
+            n.startsWith("ce scrie in") || n.startsWith("spune mi ce scrie") ||
+            n.contains("citeste mi") || n.contains("citeste tot") ||
+            n.contains("citeste mesaj") || n.contains("citeste email") ||
+            n.contains("citeste e mail") || n.contains("citeste mail") ||
+            n.contains("citeste ultimul") ||
             n.contains("cine ti a trimis") || n.contains("cine mi a trimis") ||
-            n.contains("de la cine") && (n.contains("mesaj") || n.contains("scris")) ||
+            (n.contains("de la cine") && (n.contains("mesaj") || n.contains("scris") || asksEmail)) ||
             n.contains("cine mi a scris") || n.contains("cine ti a scris") ||
             n.contains("cine este expeditorul")
     }
@@ -525,7 +532,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val prefs = getSharedPreferences("atena_notifications", MODE_PRIVATE)
         val items = try { JSONArray(prefs.getString("pending", "[]")) } catch (_: Exception) { JSONArray() }
         if (items.length() == 0) {
-            val reply = if (isNotificationListenerEnabled()) "Nu am niciun mesaj nou în așteptare." else "Accesul la notificări este dezactivat. Activează ACCES LA NOTIFICĂRI pentru Matei în setările Android."
+            val gmailPrefs = getSharedPreferences("atena_private", MODE_PRIVATE)
+            val visibleAt = gmailPrefs.getLong("matei_gmail_visible_at", 0L)
+            val visibleText = gmailPrefs.getString("matei_gmail_visible_text", "").orEmpty()
+            if (visibleText.isNotBlank() && System.currentTimeMillis() - visibleAt < 10 * 60 * 1000L) {
+                val reply = "E-mailul deschis în Gmail. $visibleText"
+                append("\\nMatei: $reply\\n")
+                speak(reply)
+                return
+            }
+            val reply = if (isNotificationListenerEnabled()) "Nu am niciun mesaj nou în așteptare. Dacă ai deschis e-mailul în Gmail, lasă mesajul afișat și spune «citește-l»." else "Accesul la notificări este dezactivat. Activează ACCES LA NOTIFICĂRI pentru Matei în setările Android."
             append("\\nMatei: $reply\\n")
             speak(reply)
             return
