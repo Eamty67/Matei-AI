@@ -483,7 +483,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun isLatestReadRequest(value: String): Boolean {
         val n = normalizeMessageCommand(value)
         if (isDeferredReadRequest(value)) return false
-        return n == "citeste" || n == "citeste acum" || n == "citesc acum" ||
+        return n == "citeste" || n == "citesc" || n == "citeste acum" || n == "citesc acum" ||
             n == "acum" || n.contains("citeste mesaj") || n.contains("citeste mi mesaj") ||
             n.contains("cine ti a trimis") || n.contains("cine mi a trimis") ||
             n.contains("de la cine") && (n.contains("mesaj") || n.contains("scris")) ||
@@ -1162,7 +1162,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         override fun onError(error: Int) {
                             if (conversationActive && !requestBusy) {
                                 // Erorile de recunoaștere nu sunt activitate vocală.
-                                // Păstrăm cronometrul inițial de 30 de secunde.
+                                // Păstrăm cronometrul de standby de 20 de secunde.
                                 scheduleListeningRestart(650)
                             }
                         }
