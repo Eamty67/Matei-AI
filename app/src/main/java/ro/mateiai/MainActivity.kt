@@ -491,6 +491,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         return asksRead && asksDeferred
     }
 
+    private fun isPositiveNotificationReadChoice(value: String): Boolean {
+        val n = normalizeMessageCommand(value)
+        if (n.isBlank()) return false
+        return n == "da" || n == "sigur" || n == "bine" || n == "acum" ||
+            n == "citeste" || n == "citesc" || n == "citeste acum" ||
+            n == "citesc acum" || n == "citeste l" || n == "citeste l acum" ||
+            n == "citeste l te rog" || n == "da citeste" || n == "da citeste acum" ||
+            n == "da citesc" || n == "citeste mesajul" || n == "citeste mesajele" ||
+            n == "citeste mi mesajul" || n == "citeste l te rog acum" ||
+            n.startsWith("citeste mesaj") || n.startsWith("citesc mesaj")
+    }
+
     private fun isLatestReadRequest(value: String): Boolean {
         val n = normalizeMessageCommand(value)
         if (isDeferredReadRequest(value)) return false
@@ -514,7 +526,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun readDeferredNotifications() {
-        val raw = getSharedPreferences("atena_notifications", MODE_PRIVATE).getString("pending", "[]") ?: "[]"
+        val notificationPrefs = getSharedPreferences("atena_notifications", MODE_PRIVATE)
+        notificationPrefs.edit().putBoolean("awaiting_read_choice", false).apply()
+        val raw = notificationPrefs.getString("pending", "[]") ?: "[]"
         val items = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
         if (items.length() == 0) {
             val reply = if (isNotificationListenerEnabled()) "Nu ai notificări amânate." else "Nu am acces la notificările telefonului. Activează ACCES LA NOTIFICĂRI pentru Matei și apoi mesajele vor putea fi păstrate și citite."
@@ -542,6 +556,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun readLatestPendingNotification() {
         val prefs = getSharedPreferences("atena_notifications", MODE_PRIVATE)
+        prefs.edit().putBoolean("awaiting_read_choice", false).apply()
         val items = try { JSONArray(prefs.getString("pending", "[]")) } catch (_: Exception) { JSONArray() }
         if (items.length() == 0) {
             val reply = if (isNotificationListenerEnabled()) "Nu ai notificări noi în așteptare." else "Accesul la notificări este dezactivat. Activează ACCES LA NOTIFICĂRI pentru Matei în setările Android."
@@ -1415,6 +1430,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             question.setText("")
             append("Tu: $prompt\\n")
             readDeferredNotifications()
+            return
+        }
+        val awaitingReadChoice = getSharedPreferences("atena_notifications", MODE_PRIVATE)
+            .getBoolean("awaiting_read_choice", false)
+        val normalizedReadChoice = normalizeMessageCommand(prompt)
+        if (awaitingReadChoice && (
+                isPositiveNotificationReadChoice(prompt) ||
+                normalizedReadChoice.contains("citeste") ||
+                normalizedReadChoice.contains("citesc")
+            )) {
+            question.setText("")
+            append("Tu: $prompt\\n")
+            readLatestPendingNotification()
             return
         }
         if (isLatestReadRequest(prompt)) {
