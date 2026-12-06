@@ -130,6 +130,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         debugBox.setPadding(8, 6, 8, 6)
         debugBox.background = rounded(0xFF1B2636.toInt(), 10f, 0xFF66512C.toInt())
         debugBox.isTextSelectable = true
+        debugBox.movementMethod = android.text.method.ScrollingMovementMethod()
 
         val settings = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
