@@ -81,7 +81,7 @@ class MateiAccessibilityService : AccessibilityService() {
         val desc = node.contentDescription?.toString()?.trim()?.lowercase() ?: ""
         val id = node.viewIdResourceName?.lowercase() ?: ""
         val matches = text in labels || desc in labels ||
-            (id.contains("send") && (id.contains("button") || id.contains("message")))
+            id.contains("send")
         if (matches && node.isEnabled && node.isClickable) {
             return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
