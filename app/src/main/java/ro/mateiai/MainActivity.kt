@@ -22,6 +22,8 @@ import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -55,6 +57,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Rezervă zona barelor Android; controalele nu vor mai ajunge sub bara de navigare.
         tts = TextToSpeech(this, this)
         requestRuntimePermissions()
         try { ContextCompat.startForegroundService(this, Intent(this, MateiService::class.java)) } catch (_: Exception) {}
@@ -184,9 +187,22 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             background = rounded(0xFFB64B5B.toInt(), 22f)
             setOnClickListener { stopMateiVoice() }
         }
-        root.addView(stopVoiceButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 5 })
+        // Butonul verde de pornire stă deasupra butonului de oprire a vocii.
         root.addView(listenButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 5 })
+        root.addView(stopVoiceButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4 })
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val density = resources.displayMetrics.density
+            view.setPadding(
+                (12 * density).toInt(),
+                (8 * density).toInt() + bars.top,
+                (12 * density).toInt(),
+                (12 * density).toInt() + bars.bottom
+            )
+            insets
+        }
         setContentView(root)
+        ViewCompat.requestApplyInsets(root)
     }
 
     private fun apiKey(): String = keyBox.text.toString().trim().removePrefix("Bearer ").trim()
@@ -300,9 +316,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun callGroq(key: String, prompt: String): String {
         val messages = JSONArray()
         val sportsQuestion = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|astăzi|azi|mâine|live|scor|atletico|real betis)\\b").containsMatchIn(prompt)
+        val webQuestion = Regex("(?i)\\b(vreme|meteo|temperatura|temperatură|ploua|ploaie|ninsoare|prognoza|prognoză|azi|astăzi|acum|actual|ultimele|știri|stiri|astăzi|mâine|maine)\\b").containsMatchIn(prompt)
         val systemPrompt = buildString {
             append("Ești Matei, asistent AI personal. Răspunzi exclusiv în română, natural, direct și strict la întrebarea pusă. Nu schimba subiectul. Nu pretinde că ai căutat pe internet dacă nu ai folosit efectiv browser_search. Nu inventa informații, cote, rezultate, statistici sau surse. Dacă datele lipsesc sau sursele se contrazic, spune clar.")
             append(" Pentru răspuns vocal folosește propoziții scurte și clare, fără Markdown, tabele sau URL-uri. Începe cu răspunsul direct.")
+            if (webQuestion) append(" Pentru întrebări despre vreme, prognoză, știri sau informații actuale, folosește obligatoriu browser_search. Dacă locația lipsește, întreabă localitatea; nu inventa prognoza.")
             if (sportsQuestion) append(" Pentru întrebări despre fotbal, meciuri sau pariuri, caută obligatoriu pe web informații actuale pentru meciul exact: data și ora locală, competiția, forma recentă, absențe dacă sunt confirmate și cote 1X2 de la surse identificabile. Spune explicit sursa și momentul verificării dacă apar. Separă cota de probabilitatea implicită (100 împărțit la cotă) și explică faptul că probabilitatea implicită include marja casei; nu o numi șansă reală. Dacă poți calcula o estimare proprie, arată că este estimare și baza ei, nu certitudine. Nu garanta câștiguri și nu transforma cota într-o certitudine. Dacă nu găsești cote verificabile, spune că nu ai găsit, nu le aproxima.")
         }
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
@@ -319,7 +337,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 .put("model", selectedModel)
                 .put("messages", messages)
                 .put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
-                .put("tool_choice", if (sportsQuestion) "required" else "auto")
+                .put("tool_choice", if (sportsQuestion || webQuestion) "required" else "auto")
                 .put("temperature", 0.4)
                 .put("max_completion_tokens", 1600)
                 .put("reasoning_effort", "low")
