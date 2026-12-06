@@ -15,7 +15,7 @@ const C = {
   green:'#45D6A0', yellow:'#FFD078', red:'#FF7888', purple:'#B7A0FF'
 };
 const TABS = [
-  ['home','Prezentare'],['matches','Meciuri'],['analysis','Analiză'],['matei','Matei'],['tickets','Bilete'],['history','Istoric'],['settings','Setări']
+  ['home','Prezentare'],['matches','Meciuri'],['analysis','Analiză'],['atena','Atena'],['tickets','Bilete'],['history','Istoric'],['settings','Setări']
 ];
 const todayISO = () => {
   const d = new Date();
@@ -76,35 +76,35 @@ export default function App() {
   const [groqDraft,setGroqDraft] = useState('');
   const [groqTestBusy,setGroqTestBusy] = useState(false);
   const [groqTestStatus,setGroqTestStatus] = useState('Adaugă cheia Groq și testează conexiunea.');
-  const [mateiMessages,setMateiMessages] = useState([{role:'model',text:'Salut! Sunt Matei. Activează conversația vocală și vorbește cu mine în română.'}]);
-  const [mateiListening,setMateiListening] = useState(false);
-  const [mateiBusy,setMateiBusy] = useState(false);
-  const [mateiActive,setMateiActive] = useState(false);
-  const [mateiStatus,setMateiStatus] = useState('Introdu cheia Groq în Setări, apoi activează conversația vocală.');
-  const mateiActiveRef = useRef(false);
-  const mateiBusyRef = useRef(false);
-  const mateiRestartRef = useRef(null);
-  const mateiHistoryRef = useRef([]);
-  const mateiSpeechRunRef = useRef(0);
+  const [atenaMessages,setAtenaMessages] = useState([{role:'model',text:'Salut! Sunt Atena. Activează conversația vocală și vorbește cu mine în română.'}]);
+  const [atenaListening,setAtenaListening] = useState(false);
+  const [atenaBusy,setAtenaBusy] = useState(false);
+  const [atenaActive,setAtenaActive] = useState(false);
+  const [atenaStatus,setAtenaStatus] = useState('Introdu cheia Groq în Setări, apoi activează conversația vocală.');
+  const atenaActiveRef = useRef(false);
+  const atenaBusyRef = useRef(false);
+  const atenaRestartRef = useRef(null);
+  const atenaHistoryRef = useRef([]);
+  const atenaSpeechRunRef = useRef(0);
 
-  useSpeechRecognitionEvent('start',()=>{setMateiListening(true);setMateiStatus('Te ascult…');});
+  useSpeechRecognitionEvent('start',()=>{setAtenaListening(true);setAtenaStatus('Te ascult…');});
   useSpeechRecognitionEvent('end',()=>{
-    setMateiListening(false);
-    if(mateiActiveRef.current && !mateiBusyRef.current){
-      clearTimeout(mateiRestartRef.current);
-      mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),650);
+    setAtenaListening(false);
+    if(atenaActiveRef.current && !atenaBusyRef.current){
+      clearTimeout(atenaRestartRef.current);
+      atenaRestartRef.current=setTimeout(()=>startAtenaRecognition(),650);
     }
   });
   useSpeechRecognitionEvent('result',event=>{
     const result=event.results?.[0]?.transcript?.trim();
-    if(result && event.isFinal && !mateiBusyRef.current) askMatei(result);
+    if(result && event.isFinal && !atenaBusyRef.current) askAtena(result);
   });
   useSpeechRecognitionEvent('error',event=>{
-    setMateiListening(false);
+    setAtenaListening(false);
     if(event.error==='no-speech' || event.error==='speech-timeout'){
-      if(mateiActiveRef.current && !mateiBusyRef.current){clearTimeout(mateiRestartRef.current);mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),700);}
+      if(atenaActiveRef.current && !atenaBusyRef.current){clearTimeout(atenaRestartRef.current);atenaRestartRef.current=setTimeout(()=>startAtenaRecognition(),700);}
     } else {
-      setMateiStatus('Microfon: '+(event.message||event.error||'eroare necunoscută'));
+      setAtenaStatus('Microfon: '+(event.message||event.error||'eroare necunoscută'));
     }
   });
 
@@ -134,7 +134,7 @@ export default function App() {
         if (savedTickets) setTickets(JSON.parse(savedTickets));
         if (savedHistory) setHistory(JSON.parse(savedHistory));
         if (savedGeminiKey) {setGeminiKey(savedGeminiKey);setGeminiDraft(savedGeminiKey);}
-        if (savedGroqKey) {setGroqKey(savedGroqKey);setGroqDraft(savedGroqKey);setMateiStatus('Groq este configurat. Activează conversația vocală.');}
+        if (savedGroqKey) {setGroqKey(savedGroqKey);setGroqDraft(savedGroqKey);setAtenaStatus('Groq este configurat. Activează conversația vocală.');}
       } catch (_) {}
       if (alive) loadFeed();
     })();
@@ -163,26 +163,26 @@ export default function App() {
 
   const saveGeminiKey = async () => {
     const value=geminiDraft.trim().replace(/^Bearer\s+/i,'').replace(/^['\"]|['\"]$/g,'').trim();
-    if(!value){await AsyncStorage.removeItem('aihub.gemini.key.v1');setGeminiKey('');setMateiStatus('Cheia Gemini a fost ștearsă.');return;}
-    await AsyncStorage.setItem('aihub.gemini.key.v1',value);setGeminiKey(value);setMateiStatus('Cheia Gemini salvată pe telefon. Apasă TESTEAZĂ GEMINI.');
+    if(!value){await AsyncStorage.removeItem('aihub.gemini.key.v1');setGeminiKey('');setAtenaStatus('Cheia Gemini a fost ștearsă.');return;}
+    await AsyncStorage.setItem('aihub.gemini.key.v1',value);setGeminiKey(value);setAtenaStatus('Cheia Gemini salvată pe telefon. Apasă TESTEAZĂ GEMINI.');
     Alert.alert('Salvat','Cheia Gemini a fost salvată local pe acest telefon.');
   };
   const saveGroqKey = async () => {
     const value=groqDraft.trim().replace(/^Bearer\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
-    if(!value){await AsyncStorage.removeItem('aihub.groq.key.v1');setGroqKey('');setMateiStatus('Cheia Groq a fost ștearsă.');return;}
-    await AsyncStorage.setItem('aihub.groq.key.v1',value);setGroqKey(value);setMateiStatus('Cheia Groq a fost salvată local. Apasă TESTEAZĂ GROQ.');
+    if(!value){await AsyncStorage.removeItem('aihub.groq.key.v1');setGroqKey('');setAtenaStatus('Cheia Groq a fost ștearsă.');return;}
+    await AsyncStorage.setItem('aihub.groq.key.v1',value);setGroqKey(value);setAtenaStatus('Cheia Groq a fost salvată local. Apasă TESTEAZĂ GROQ.');
     Alert.alert('Salvat','Cheia Groq a fost salvată local pe acest telefon.');
   };
-  const askMatei = async raw => {
+  const askAtena = async raw => {
     const question=clean(raw);
-    if(!question || mateiBusyRef.current)return;
-    if(!groqKey){setMateiStatus('Lipsește cheia Groq. Adaug-o în Setări.');return;}
-    mateiBusyRef.current=true;setMateiBusy(true);setMateiStatus('Matei caută și pregătește răspunsul…');
-    setMateiMessages(prev=>[...prev.slice(-18),{role:'user',text:question}]);
+    if(!question || atenaBusyRef.current)return;
+    if(!groqKey){setAtenaStatus('Lipsește cheia Groq. Adaug-o în Setări.');return;}
+    atenaBusyRef.current=true;setAtenaBusy(true);setAtenaStatus('Atena caută și pregătește răspunsul…');
+    setAtenaMessages(prev=>[...prev.slice(-18),{role:'user',text:question}]);
     try{ExpoSpeechRecognitionModule.stop();}catch(_){}
     try{
-      const systemMessage={role:'system',content:'Ești Matei, asistentul vocal personal al utilizatorului. Vorbești exclusiv în română, natural, direct și relevant pentru întrebarea exactă. Nu schimba subiectul și nu răspunde cu text fără legătură. Pentru analiza unui meci: identifică întâi meciul cerut, verifică online prin browser_search forma recentă, poziția în clasament, ultimele rezultate, absențele disponibile, confruntările directe și cotele reale dacă sunt publicate; apoi oferă o analiză clară, argumentată și o concluzie prudentă. Dacă lipsește numele meciului sau datele nu pot fi verificate, cere o singură clarificare sau spune exact ce nu ai putut verifica; nu inventa. Răspunsurile sunt pentru voce: folosește numai propoziții normale, fără Markdown, fără liste, fără tabele, fără bare verticale, fără cratime decorative, fără marcaje de citare și fără adrese web. Nu rosti simboluri sau formatare. Răspunde întâi la cerere, apoi explică pe scurt.'};
-      const recentHistory=mateiHistoryRef.current.slice(-12);
+      const systemMessage={role:'system',content:'Ești Atena, asistentul vocal personal al utilizatorului. Vorbești exclusiv în română, natural, direct și relevant pentru întrebarea exactă. Nu schimba subiectul și nu răspunde cu text fără legătură. Pentru analiza unui meci: identifică întâi meciul cerut, verifică online prin browser_search forma recentă, poziția în clasament, ultimele rezultate, absențele disponibile, confruntările directe și cotele reale dacă sunt publicate; apoi oferă o analiză clară, argumentată și o concluzie prudentă. Dacă lipsește numele meciului sau datele nu pot fi verificate, cere o singură clarificare sau spune exact ce nu ai putut verifica; nu inventa. Răspunsurile sunt pentru voce: folosește numai propoziții normale, fără Markdown, fără liste, fără tabele, fără bare verticale, fără cratime decorative, fără marcaje de citare și fără adrese web. Nu rosti simboluri sau formatare. Răspunde întâi la cerere, apoi explică pe scurt.'};
+      const recentHistory=atenaHistoryRef.current.slice(-12);
       const needsWebSearch=/\b(azi|astăzi|acum|vreme|meteo|prognoz|temperatur|plou|ninso|știri|noutăț|actual|ultim|live|curs valutar|preț|program tv|trafic|rezultat|clasament|meci|fotbal|cotă|cote)\b/i.test(question);
       const input=[systemMessage,...recentHistory,{role:'user',content:question}];
       if(needsWebSearch){
@@ -207,13 +207,13 @@ export default function App() {
       if(!response.ok)throw new Error(data.error?.message||('Eroare Groq HTTP '+response.status));
       const answer=String(data.output_text||(data.output||[]).filter(item=>item.type==='message'&&item.role==='assistant').flatMap(item=>item.content||[]).filter(part=>part.type==='output_text'&&part.text).map(part=>part.text).join('\\n')||'').trim();
       if(!answer)throw new Error('Groq nu a returnat un răspuns text. Verifică limita API sau modelul disponibil.');
-      mateiHistoryRef.current=[...recentHistory,{role:'user',content:question},{role:'assistant',content:answer}].slice(-14);
-      setMateiMessages(prev=>[...prev.slice(-18),{role:'assistant',text:answer}]);
-      setMateiStatus('Răspuns primit de la Groq. Îți răspund vocal…');
+      atenaHistoryRef.current=[...recentHistory,{role:'user',content:question},{role:'assistant',content:answer}].slice(-14);
+      setAtenaMessages(prev=>[...prev.slice(-18),{role:'assistant',text:answer}]);
+      setAtenaStatus('Răspuns primit de la Groq. Îți răspund vocal…');
       const spokenAnswer=answer.replace(/```[\s\S]*?```/g,' ').replace(/https?:\/\/\S+/g,' ').replace(/\[[0-9]+\]/g,' ').replace(/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/gm,' ').replace(/^\s{0,3}#{1,6}\s*/gm,'').replace(/^\s*[-*+]\s+/gm,'').replace(/^\s*\d+[.)]\s+/gm,'').replace(/\|/g,', ').replace(/[>*_`~]/g,'').replace(/\s*[-–—]{2,}\s*/g,' ').replace(/\s{2,}/g,' ').replace(/\s+([,.;:!?])/g,'$1').trim();
       Speech.stop();
-      const speechRun=++mateiSpeechRunRef.current;let speechFinished=false;
-      const finishMateiSpeech=()=>{if(speechFinished||speechRun!==mateiSpeechRunRef.current)return;speechFinished=true;mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current){clearTimeout(mateiRestartRef.current);mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),350);}else setMateiStatus('Răspuns terminat.');};
+      const speechRun=++atenaSpeechRunRef.current;let speechFinished=false;
+      const finishAtenaSpeech=()=>{if(speechFinished||speechRun!==atenaSpeechRunRef.current)return;speechFinished=true;atenaBusyRef.current=false;setAtenaBusy(false);if(atenaActiveRef.current){clearTimeout(atenaRestartRef.current);atenaRestartRef.current=setTimeout(()=>startAtenaRecognition(),350);}else setAtenaStatus('Răspuns terminat.');};
       try{
         const voices=await Speech.getAvailableVoicesAsync();
         const romanianVoices=(voices||[]).filter(v=>String(v.language||'').toLowerCase().startsWith('ro'));
@@ -222,49 +222,49 @@ export default function App() {
         const maleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='male'&&!isFemaleVoice(v))
           ||romanianVoices.find(v=>!isFemaleVoice(v)&&/(^|[^a-z])(male|masculin|bărbat|man)([^a-z]|$)|emil|andrei/i.test(voiceInfo(v)));
         if(maleVoice?.identifier){
-          Speech.speak(spokenAnswer,{language:'ro-RO',voice:maleVoice.identifier,rate:1.0,pitch:1.0,onDone:finishMateiSpeech,onStopped:finishMateiSpeech,onError:finishMateiSpeech});
+          Speech.speak(spokenAnswer,{language:'ro-RO',voice:maleVoice.identifier,rate:1.0,pitch:1.0,onDone:finishAtenaSpeech,onStopped:finishAtenaSpeech,onError:finishAtenaSpeech});
         }else{
-          setMateiStatus('Nu am găsit o voce masculină română instalată. În Android, instalează vocea română masculină Emil/Andrei în Setări > Gestionare generală > Text transformat în vorbire, apoi redeschide Matei. Nu voi înlocui vocea lui Matei cu una feminină.');
-          mateiBusyRef.current=false;setMateiBusy(false);
-          if(mateiActiveRef.current){clearTimeout(mateiRestartRef.current);mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),350);}
+          setAtenaStatus('Nu am găsit o voce masculină română instalată. În Android, instalează vocea română masculină Emil/Andrei în Setări > Gestionare generală > Text transformat în vorbire, apoi redeschide Atena. Nu voi înlocui vocea lui Atena cu una feminină.');
+          atenaBusyRef.current=false;setAtenaBusy(false);
+          if(atenaActiveRef.current){clearTimeout(atenaRestartRef.current);atenaRestartRef.current=setTimeout(()=>startAtenaRecognition(),350);}
         }
       }catch(e){
-        setMateiStatus('Eroare la inițializarea vocii românești: '+String(e.message||e));
-        mateiBusyRef.current=false;setMateiBusy(false);
-        if(mateiActiveRef.current){clearTimeout(mateiRestartRef.current);mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),350);}
+        setAtenaStatus('Eroare la inițializarea vocii românești: '+String(e.message||e));
+        atenaBusyRef.current=false;setAtenaBusy(false);
+        if(atenaActiveRef.current){clearTimeout(atenaRestartRef.current);atenaRestartRef.current=setTimeout(()=>startAtenaRecognition(),350);}
       }
     }catch(e){
-      const message=String(e.message||e);setMateiStatus('Eroare Groq: '+message);
-      setMateiMessages(prev=>[...prev.slice(-18),{role:'assistant',text:'Nu am putut răspunde: '+message}]);
-      mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();
+      const message=String(e.message||e);setAtenaStatus('Eroare Groq: '+message);
+      setAtenaMessages(prev=>[...prev.slice(-18),{role:'assistant',text:'Nu am putut răspunde: '+message}]);
+      atenaBusyRef.current=false;setAtenaBusy(false);if(atenaActiveRef.current)startAtenaRecognition();
     }
   };
-  const interruptMateiSpeech = () => {
-    mateiSpeechRunRef.current++;
+  const interruptAtenaSpeech = () => {
+    atenaSpeechRunRef.current++;
     try { Speech.stop(); } catch (_) {}
-    mateiBusyRef.current=false;
-    setMateiBusy(false);
-    if(mateiActiveRef.current){
-      setMateiStatus('Te ascult…');
-      clearTimeout(mateiRestartRef.current);
-      mateiRestartRef.current=setTimeout(()=>startMateiRecognition(),350);
+    atenaBusyRef.current=false;
+    setAtenaBusy(false);
+    if(atenaActiveRef.current){
+      setAtenaStatus('Te ascult…');
+      clearTimeout(atenaRestartRef.current);
+      atenaRestartRef.current=setTimeout(()=>startAtenaRecognition(),350);
     } else {
-      setMateiStatus('Răspunsul vocal a fost oprit.');
+      setAtenaStatus('Răspunsul vocal a fost oprit.');
     }
   };
-  const startMateiRecognition = () => {
-    if(!mateiActiveRef.current||mateiBusyRef.current)return;
+  const startAtenaRecognition = () => {
+    if(!atenaActiveRef.current||atenaBusyRef.current)return;
     try{ExpoSpeechRecognitionModule.start({lang:'ro-RO',interimResults:true,continuous:true,maxAlternatives:1,addsPunctuation:true});}
-    catch(e){setMateiStatus('Nu pot porni microfonul: '+e.message);}
+    catch(e){setAtenaStatus('Nu pot porni microfonul: '+e.message);}
   };
-  const toggleMatei = async () => {
-    if(mateiActiveRef.current){mateiActiveRef.current=false;setMateiActive(false);clearTimeout(mateiRestartRef.current);ExpoSpeechRecognitionModule.stop();Speech.stop();setMateiListening(false);setMateiStatus('Conversația vocală a fost oprită.');return;}
-    if(!groqKey){setMateiStatus('Adaugă mai întâi cheia Groq în Setări.');setTab('settings');return;}
+  const toggleAtena = async () => {
+    if(atenaActiveRef.current){atenaActiveRef.current=false;setAtenaActive(false);clearTimeout(atenaRestartRef.current);ExpoSpeechRecognitionModule.stop();Speech.stop();setAtenaListening(false);setAtenaStatus('Conversația vocală a fost oprită.');return;}
+    if(!groqKey){setAtenaStatus('Adaugă mai întâi cheia Groq în Setări.');setTab('settings');return;}
     try{
       const permission=await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-      if(!permission.granted){setMateiStatus('Permite accesul la microfon și recunoașterea vocală în Android.');return;}
-      mateiActiveRef.current=true;setMateiActive(true);setMateiStatus('Matei este activă. Vorbește natural.');startMateiRecognition();
-    }catch(e){mateiActiveRef.current=false;setMateiActive(false);setMateiStatus('Eroare microfon: '+e.message);}
+      if(!permission.granted){setAtenaStatus('Permite accesul la microfon și recunoașterea vocală în Android.');return;}
+      atenaActiveRef.current=true;setAtenaActive(true);setAtenaStatus('Atena este activă. Vorbește natural.');startAtenaRecognition();
+    }catch(e){atenaActiveRef.current=false;setAtenaActive(false);setAtenaStatus('Eroare microfon: '+e.message);}
   };
   const testGroq = async () => {
     const key=(groqDraft||groqKey).trim().replace(/^Bearer\s+/i,'').replace(/^['"]|['"]$/g,'').trim();
@@ -278,7 +278,7 @@ export default function App() {
       const data=await response.json();if(!response.ok)throw new Error(data.error?.message||('Eroare HTTP '+response.status));
       const answer=String(data.output_text||(data.output||[]).filter(item=>item.type==='message'&&item.role==='assistant').flatMap(item=>item.content||[]).filter(part=>part.type==='output_text'&&part.text).map(part=>part.text).join('\\n')||'').trim();if(!answer)throw new Error('Groq nu a returnat răspunsul după căutarea web.');
       await AsyncStorage.setItem('aihub.groq.key.v1',key);setGroqKey(key);setGroqDraft(key);
-      setGroqTestStatus('CONECTATĂ: '+answer);setMateiStatus('Groq este conectat. Activează conversația vocală.');
+      setGroqTestStatus('CONECTATĂ: '+answer);setAtenaStatus('Groq este conectat. Activează conversația vocală.');
       Alert.alert('Groq conectat','Cheia este validă, iar testul cu browser_search a returnat un răspuns.');
     }catch(e){const message=String(e.message||e);setGroqTestStatus('TEST EȘUAT: '+message);Alert.alert('Conexiune Groq nereușită',message);}
     finally{setGroqTestBusy(false);}
@@ -312,8 +312,8 @@ export default function App() {
       await AsyncStorage.setItem('aihub.gemini.key.v1',key);
       setGeminiKey(key);setGeminiDraft(key);
       setGeminiTestStatus('CONEXIUNE REUȘITĂ: '+answer);
-      setMateiStatus('Cheia Gemini este validă. Poți activa conversația vocală.');
-      Alert.alert('Gemini conectat','Cheia este validă. Matei poate comunica.');
+      setAtenaStatus('Cheia Gemini este validă. Poți activa conversația vocală.');
+      Alert.alert('Gemini conectat','Cheia este validă. Atena poate comunica.');
     }catch(e){
       const message=String(e.message||e);
       setGeminiTestStatus('TEST EȘUAT: '+message);
@@ -441,33 +441,33 @@ export default function App() {
           <Text style={s.muted}>Număr piețe/variante returnate: {odds.length}. Sunt afișate numai cotele reale primite de la furnizor; lipsurile rămân marcate ca indisponibile.</Text>
         </Panel>:<Panel><Text style={s.body}>Selectează un meci din fila Meciuri. Aplicația va cere cotele furnizorului conectat, dacă există ID și acoperire.</Text></Panel>}
       </>}
-      {tab==='matei'&&<>
-        <Panel style={s.hero}><Tag color={mateiActive?C.green:C.cyan}>ASISTENT VOCAL GROQ</Tag><Text style={s.heroTitle}>Vorbește cu Matei</Text><Text style={s.muted}>Conversație vocală în română, cu răspunsuri Groq și căutare web la întrebările actuale. Activează microfonul o singură dată; Matei ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
+      {tab==='atena'&&<>
+        <Panel style={s.hero}><Tag color={atenaActive?C.green:C.cyan}>ASISTENT VOCAL GROQ</Tag><Text style={s.heroTitle}>Vorbește cu Atena</Text><Text style={s.muted}>Conversație vocală în română, cu răspunsuri Groq și căutare web la întrebările actuale. Activează microfonul o singură dată; Atena ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
         <Panel>
           <Tag color={C.green}>CONECTARE GROQ · CHEIE API</Tag>
           <Text style={s.body}>Introdu aici cheia Groq (începe cu gsk_). Se salvează numai pe acest telefon.</Text>
           <TextInput value={groqDraft} onChangeText={setGroqDraft} placeholder="Introdu cheia Groq API (gsk_...)" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
-          <View style={s.row}><Button title="Salvează cheia Groq" onPress={saveGroqKey}/><Button title={groqTestBusy?"Se testează…":"Testează Groq"} kind="secondary" onPress={testGroq} disabled={groqTestBusy||mateiBusy}/></View>
+          <View style={s.row}><Button title="Salvează cheia Groq" onPress={saveGroqKey}/><Button title={groqTestBusy?"Se testează…":"Testează Groq"} kind="secondary" onPress={testGroq} disabled={groqTestBusy||atenaBusy}/></View>
           <Text style={s.muted}>{groqTestStatus}</Text>
           <Text style={s.muted}>{groqKey?"Cheia Groq este salvată local.":"Cheia Groq nu este configurată."}</Text>
         </Panel>
         <Panel>
           <View style={{alignItems:'center',paddingVertical:8}}>
-            <View style={[s.mateiOrb,{backgroundColor:mateiActive?'#125B55':'#17344A',borderColor:mateiActive?C.green:C.cyan}]}><Text style={{fontSize:34}}>🎙️</Text></View>
-            <Text style={{color:mateiActive?C.green:C.muted,fontWeight:'900',marginTop:10}}>{mateiActive?(mateiListening?'ASCULTĂ':'MATEI ESTE ACTIV'):'MATEI ESTE OPRIT'}</Text>
-            <Button title={mateiActive?'OPREȘTE MATEI':'ACTIVEAZĂ CONVERSAȚIA VOCALĂ'} onPress={toggleMatei}/>
-            <Text style={[s.muted,{textAlign:'center',marginTop:10}]}>{mateiStatus}</Text>
+            <View style={[s.atenaOrb,{backgroundColor:atenaActive?'#125B55':'#17344A',borderColor:atenaActive?C.green:C.cyan}]}><Text style={{fontSize:34}}>🎙️</Text></View>
+            <Text style={{color:atenaActive?C.green:C.muted,fontWeight:'900',marginTop:10}}>{atenaActive?(atenaListening?'ASCULTĂ':'MATEI ESTE ACTIV'):'MATEI ESTE OPRIT'}</Text>
+            <Button title={atenaActive?'OPREȘTE MATEI':'ACTIVEAZĂ CONVERSAȚIA VOCALĂ'} onPress={toggleAtena}/>
+            <Text style={[s.muted,{textAlign:'center',marginTop:10}]}>{atenaStatus}</Text>
           </View>
         </Panel>
         <Panel>
           <Text style={s.sectionLabel}>CONVERSAȚIE</Text>
-          {mateiMessages.map((message,index)=><View key={'matei-msg-'+index} style={{alignSelf:message.role==='user'?'flex-end':'stretch',maxWidth:'96%',backgroundColor:message.role==='user'?'#17344A':'#14283D',borderColor:C.line,borderWidth:1,borderRadius:12,padding:11,marginBottom:8}}>
+          {atenaMessages.map((message,index)=><View key={'atena-msg-'+index} style={{alignSelf:message.role==='user'?'flex-end':'stretch',maxWidth:'96%',backgroundColor:message.role==='user'?'#17344A':'#14283D',borderColor:C.line,borderWidth:1,borderRadius:12,padding:11,marginBottom:8}}>
             <Text style={{color:message.role==='user'?C.cyan:C.green,fontWeight:'800',fontSize:11,marginBottom:4}}>{message.role==='user'?'TU':'MATEI'}</Text>
             <Text style={s.body}>{message.text}</Text>
           </View>)}
         </Panel>
-        {mateiBusy&&<Text style={s.muted}>Matei pregătește răspunsul…</Text>}
-        <Button title="Oprește vocea lui Matei" kind="secondary" onPress={interruptMateiSpeech}/>
+        {atenaBusy&&<Text style={s.muted}>Atena pregătește răspunsul…</Text>}
+        <Button title="Oprește vocea lui Atena" kind="secondary" onPress={interruptAtenaSpeech}/>
       </>}
       {tab==='tickets'&&<>
         <Heading>Bilete manuale <Button title="Șterge" kind="ghost" small onPress={clearTickets}/></Heading>
@@ -498,7 +498,7 @@ export default function App() {
           <Tag color={C.green}>PRINȚESA · GROQ CU CĂUTARE WEB</Tag>
           <Text style={s.body}>Motor conversațional rapid Groq, cu browser_search integrat pentru informații actuale. Cheia se păstrează local pe telefon. Planul gratuit are limite de utilizare care pot varia în funcție de model și cont.</Text>
           <TextInput value={groqDraft} onChangeText={setGroqDraft} placeholder="Cheie Groq API (gsk_...)" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
-          <View style={s.row}><Button title="Salvează cheia Groq" onPress={saveGroqKey}/><Button title={groqTestBusy?"Se testează…":"Testează Groq + internet"} kind="secondary" onPress={testGroq} disabled={groqTestBusy||mateiBusy}/></View>
+          <View style={s.row}><Button title="Salvează cheia Groq" onPress={saveGroqKey}/><Button title={groqTestBusy?"Se testează…":"Testează Groq + internet"} kind="secondary" onPress={testGroq} disabled={groqTestBusy||atenaBusy}/></View>
           <Text style={s.muted}>{groqTestStatus}</Text>
           <Text style={s.muted}>{groqKey?'Cheia Groq este salvată local.':'Cheia Groq nu este configurată.'}</Text>
         </Panel>
@@ -507,7 +507,7 @@ export default function App() {
           <Tag color={C.cyan}>GOOGLE GEMINI · 3.5 FLASH LITE</Tag>
           <Text style={s.body}>Motor de rezervă Google Gemini. Modelul setat în test este gemini-3.5-flash-lite, cu Google Search dacă proiectul permite funcția. Cheia se păstrează local pe telefon.</Text>
           <TextInput value={geminiDraft} onChangeText={setGeminiDraft} placeholder="Cheie Google Gemini API (AIza...)" placeholderTextColor={C.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} style={s.input}/>
-          <View style={s.row}><Button title="Salvează cheia Gemini" onPress={saveGeminiKey}/><Button title={geminiTestBusy?"Se testează…":"Testează Gemini 3.5"} kind="secondary" onPress={testGemini} disabled={geminiTestBusy||mateiBusy}/></View>
+          <View style={s.row}><Button title="Salvează cheia Gemini" onPress={saveGeminiKey}/><Button title={geminiTestBusy?"Se testează…":"Testează Gemini 3.5"} kind="secondary" onPress={testGemini} disabled={geminiTestBusy||atenaBusy}/></View>
           <Text style={s.muted}>{geminiTestStatus}</Text>
           <Text style={s.muted}>{geminiKey?'Cheia Gemini este salvată local.':'Cheia Gemini nu este configurată.'}</Text>
         </Panel>
@@ -538,7 +538,7 @@ const s=StyleSheet.create({
   matchMeta:{flexDirection:'row',justifyContent:'space-between',marginBottom:9},comp:{fontSize:10,color:C.cyan,fontWeight:'800',maxWidth:'55%'},
   team:{fontSize:17,fontWeight:'900',color:C.text},vs:{fontSize:9,color:C.muted,marginVertical:3,fontWeight:'800'},
   matchBottom:{flexDirection:'row',justifyContent:'space-between',marginTop:10,paddingTop:9,borderTopWidth:1,borderColor:C.line},
-  mateiOrb:{width:94,height:94,borderRadius:47,borderWidth:2,alignItems:'center',justifyContent:'center'},
+  atenaOrb:{width:94,height:94,borderRadius:47,borderWidth:2,alignItems:'center',justifyContent:'center'},
   input:{backgroundColor:C.panel2,borderWidth:1,borderColor:C.line,borderRadius:11,padding:12,color:C.text,marginVertical:10,fontSize:14},
   separator:{height:1,backgroundColor:C.line,marginVertical:13},sectionLabel:{color:C.cyan,fontSize:10,fontWeight:'900',letterSpacing:1},
   oddRow:{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:10,borderBottomWidth:1,borderColor:C.line},odd:{color:C.green,fontWeight:'900',fontSize:16,minWidth:42,textAlign:'right'},
