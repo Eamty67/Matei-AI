@@ -192,7 +192,7 @@ export default function App() {
         input,
         max_output_tokens:1200,
         reasoning:{effort:'low'},
-        ...(needsWebSearch?{tools:[{type:'browser_search'}],tool_choice:'required'}:{})
+        ...(needsWebSearch?{tools:[{type:'browser_search'}],tool_choice:'auto'}:{})
       };
       const response=await fetch('https://api.groq.com/openai/v1/responses',{
         method:'POST',
@@ -262,7 +262,7 @@ export default function App() {
     try{
       const response=await fetch('https://api.groq.com/openai/v1/responses',{
         method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
-        body:JSON.stringify({model:'openai/gpt-oss-20b',input:'Caută pe internet și verifică data curentă și o informație recentă despre România. Răspunde în limba română, foarte scurt, și spune ce ai verificat.',tools:[{type:'browser_search'}],tool_choice:'required',max_output_tokens:500,reasoning:{effort:'low'}})
+        body:JSON.stringify({model:'openai/gpt-oss-20b',input:'Caută pe internet și verifică data curentă și o informație recentă despre România. Răspunde în limba română, foarte scurt, și spune ce ai verificat.',tools:[{type:'browser_search'}],tool_choice:'auto',max_output_tokens:500,reasoning:{effort:'low'}})
       });
       const data=await response.json();if(!response.ok)throw new Error(data.error?.message||('Eroare HTTP '+response.status));
       const answer=String(data.output_text||(data.output||[]).filter(item=>item.type==='message'&&item.role==='assistant').flatMap(item=>item.content||[]).filter(part=>part.type==='output_text'&&part.text).map(part=>part.text).join('\\n')||'').trim();if(!answer)throw new Error('Groq nu a returnat răspunsul după căutarea web.');
