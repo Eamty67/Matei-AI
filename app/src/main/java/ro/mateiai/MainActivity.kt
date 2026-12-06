@@ -781,7 +781,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                                 val wakeText = spoken.lowercase(Locale("ro", "RO"))
                                 if (wakeText.contains("matei")) {
                                     standbyMode = false
-                                    val command = spoken.replace(Regex("(?i)\\b(athena|atena)\\b[, ]*"), "").trim()
+                                    val command = spoken.replace(Regex("(?i)\\bmatei\\b[, ]*"), "").trim()
                                     status.text = "Matei s-a reactivat. Te ascult."
                                     if (command.isNotBlank()) {
                                         question.setText(command)
