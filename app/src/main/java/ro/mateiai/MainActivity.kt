@@ -38,6 +38,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var question: EditText
     private lateinit var status: TextView
     private lateinit var listenButton: Button
+    private lateinit var stopVoiceButton: Button
     private var speechRecognizer: SpeechRecognizer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var restartPending = false
@@ -175,6 +176,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         root.addView(settings, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
         root.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = 7; bottomMargin = 7 })
         root.addView(inputRow)
+        stopVoiceButton = Button(this).apply {
+            text = "⏹  OPREȘTE VOCEA"
+            textSize = 13f
+            minHeight = 44
+            setTextColor(Color.WHITE)
+            background = rounded(0xFFB64B5B.toInt(), 22f)
+            setOnClickListener { stopMateiVoice() }
+        }
+        root.addView(stopVoiceButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 5 })
         root.addView(listenButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 5 })
         setContentView(root)
     }
@@ -392,6 +402,22 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "matei_reply")
     }
 
+    // Oprește numai redarea vocală; conversația și motorul AI rămân active.
+    private fun stopMateiVoice() {
+        try { tts?.stop() } catch (_: Exception) {}
+        status.text = if (conversationActive) {
+            "Vocea oprită. Matei te ascultă pentru următoarea întrebare."
+        } else {
+            "Vocea lui Matei a fost oprită."
+        }
+        if (conversationActive && !requestBusy) {
+            try { speechRecognizer?.cancel() } catch (_: Exception) {}
+            restartPending = false
+            mainHandler.removeCallbacksAndMessages(null)
+            scheduleListeningRestart(250)
+        }
+    }
+
     override fun onInit(statusCode: Int) {
         if (statusCode == TextToSpeech.SUCCESS) {
             val voices = tts?.voices.orEmpty().filter { it.locale.language.equals("ro", true) }
@@ -419,12 +445,17 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
                     if (utteranceId == "matei_reply" && conversationActive) runOnUiThread {
-                        scope.launch { delay(500); if (conversationActive) startDictation() }
+                        scheduleListeningRestart(350)
+                    }
+                }
+                override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    if (utteranceId == "matei_reply" && interrupted && conversationActive) {
+                        runOnUiThread { scheduleListeningRestart(250) }
                     }
                 }
                 @Deprecated("Deprecated by Android")
                 override fun onError(utteranceId: String?) {
-                    if (conversationActive) runOnUiThread { scheduleListeningRestart(700) }
+                    if (conversationActive) runOnUiThread { scheduleListeningRestart(350) }
                 }
             })
         }
