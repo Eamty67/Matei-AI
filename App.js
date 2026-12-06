@@ -182,15 +182,26 @@ export default function App() {
     try{
       const systemMessage={role:'system',content:'Ești Matei, asistenta vocală personală a utilizatorului. Vorbești exclusiv în română, natural, direct și relevant pentru întrebarea exactă. Nu schimba subiectul și nu răspunde cu text fără legătură. Pentru analiza unui meci: identifică întâi meciul cerut, verifică online prin browser_search forma recentă, poziția în clasament, ultimele rezultate, absențele disponibile, confruntările directe și cotele reale dacă sunt publicate; apoi oferă o analiză clară, argumentată și o concluzie prudentă. Dacă lipsește numele meciului sau datele nu pot fi verificate, cere o singură clarificare sau spune exact ce nu ai putut verifica; nu inventa. Răspunsurile sunt pentru voce: folosește numai propoziții normale, fără Markdown, fără liste, fără tabele, fără bare verticale, fără cratime decorative, fără marcaje de citare și fără adrese web. Nu rosti simboluri sau formatare. Răspunde întâi la cerere, apoi explică pe scurt.'};
       const recentHistory=mateiHistoryRef.current.slice(-12);
-      const messages=[systemMessage,...recentHistory,{role:'user',content:question}];
-      const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{
+      const needsWebSearch=/\\b(azi|astăzi|acum|vreme|meteo|prognoz|temperatur|plou|ninso|știri|noutăț|actual|ultim|live|curs valutar|preț|program tv|trafic|rezultat|clasament|meci|fotbal|cotă|cote)\\b/i.test(question);
+      const input=[systemMessage,...recentHistory,{role:'user',content:question}];
+      if(needsWebSearch){
+        input[input.length-1]={role:'user',content:'Caută pe internet și verifică informații actuale înainte să răspunzi la această întrebare. Dacă întrebarea este despre vreme, folosește locația Voluntari, Ilfov, România, dacă utilizatorul nu a precizat altă localitate. Întrebare: '+question};
+      }
+      const requestBody={
+        model:'openai/gpt-oss-20b',
+        input,
+        max_output_tokens:1200,
+        reasoning:{effort:'low'},
+        ...(needsWebSearch?{tools:[{type:'browser_search'}],tool_choice:'required'}:{})
+      };
+      const response=await fetch('https://api.groq.com/openai/v1/responses',{
         method:'POST',
         headers:{'Content-Type':'application/json','Authorization':'Bearer '+groqKey.trim()},
-        body:JSON.stringify({model:'openai/gpt-oss-20b',messages,tools:[{type:'browser_search'}],tool_choice:'auto',temperature:1,max_completion_tokens:1200,reasoning_effort:'low',stream:false})
+        body:JSON.stringify(requestBody)
       });
       const data=await response.json();
       if(!response.ok)throw new Error(data.error?.message||('Eroare Groq HTTP '+response.status));
-      const answer=String(data.choices?.[0]?.message?.content||'').trim();
+      const answer=String(data.output_text||(data.output||[]).filter(item=>item.type==='message'&&item.role==='assistant').flatMap(item=>item.content||[]).filter(part=>part.type==='output_text'&&part.text).map(part=>part.text).join('\\n')||'').trim();
       if(!answer)throw new Error('Groq nu a returnat un răspuns text. Verifică limita API sau modelul disponibil.');
       mateiHistoryRef.current=[...recentHistory,{role:'user',content:question},{role:'assistant',content:answer}].slice(-14);
       setMateiStatus('Răspuns primit de la Groq. Îți răspund vocal…');
@@ -241,12 +252,12 @@ export default function App() {
     if(!key){setGroqTestStatus('Introdu cheia Groq înainte de test.');Alert.alert('Lipsește cheia','Introdu cheia Groq în câmp.');return;}
     setGroqTestBusy(true);setGroqTestStatus('Se verifică cheia Groq și căutarea pe internet…');
     try{
-      const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{
+      const response=await fetch('https://api.groq.com/openai/v1/responses',{
         method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
-        body:JSON.stringify({model:'openai/gpt-oss-20b',messages:[{role:'system',content:'Răspunde în limba română, foarte scurt. Trebuie să folosești efectiv browser_search și să spui ce ai verificat online.'},{role:'user',content:'Folosește browser_search pentru a verifica data curentă și o informație recentă despre România. Spune pe scurt ce ai găsit.'}],tools:[{type:'browser_search'}],tool_choice:'required',max_completion_tokens:500,reasoning_effort:'low',stream:false})
+        body:JSON.stringify({model:'openai/gpt-oss-20b',input:'Caută pe internet și verifică data curentă și o informație recentă despre România. Răspunde în limba română, foarte scurt, și spune ce ai verificat.',tools:[{type:'browser_search'}],tool_choice:'required',max_output_tokens:500,reasoning:{effort:'low'}})
       });
       const data=await response.json();if(!response.ok)throw new Error(data.error?.message||('Eroare HTTP '+response.status));
-      const answer=String(data.choices?.[0]?.message?.content||'').trim();if(!answer)throw new Error('Groq nu a returnat răspunsul după căutarea web.');
+      const answer=String(data.output_text||(data.output||[]).filter(item=>item.type==='message'&&item.role==='assistant').flatMap(item=>item.content||[]).filter(part=>part.type==='output_text'&&part.text).map(part=>part.text).join('\\n')||'').trim();if(!answer)throw new Error('Groq nu a returnat răspunsul după căutarea web.');
       await AsyncStorage.setItem('aihub.groq.key.v1',key);setGroqKey(key);setGroqDraft(key);
       setGroqTestStatus('CONECTATĂ: '+answer);setMateiStatus('Groq este conectat. Activează conversația vocală.');
       Alert.alert('Groq conectat','Cheia este validă, iar testul cu browser_search a returnat un răspuns.');
