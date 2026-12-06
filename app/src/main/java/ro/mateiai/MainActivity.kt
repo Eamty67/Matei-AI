@@ -3,6 +3,9 @@ package ro.atenaai
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.provider.ContactsContract
 import android.provider.Settings
@@ -80,6 +83,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val prefs by lazy { getSharedPreferences("atena_private", MODE_PRIVATE) }
     private val model = "openai/gpt-oss-20b"
     private val history = mutableListOf<JSONObject>()
+    private var wakeReceiverRegistered = false
+    private val wakeWordReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != AtenaService.ACTION_WAKEWORD || !conversationActive) return
+            standbyMode = false
+            prefs.edit().putBoolean("standby_mode", false).apply()
+            status.text = "Atena detectată. Sunt aici și te ascult."
+            val command = intent.getStringExtra(AtenaService.EXTRA_SPOKEN).orEmpty().trim()
+            try { ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, AtenaService::class.java).setAction(AtenaService.ACTION_ACTIVE)) } catch (_: Exception) {}
+            if (command.isNotBlank()) { question.setText(command); sendQuestion() } else speak("Sunt aici. Te ascult.")
+        }
+    }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,6 +106,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         conversationActive = prefs.getBoolean("conversation_active", false)
         standbyMode = prefs.getBoolean("standby_mode", false)
         buildScreen()
+        val wakeFilter = IntentFilter(AtenaService.ACTION_WAKEWORD)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(wakeWordReceiver, wakeFilter, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(wakeWordReceiver, wakeFilter)
+        wakeReceiverRegistered = true
+        loadConversationHistory()
         if (conversationActive) {
             listenButton.contentDescription = "Oprește conversația"
             listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF7888.toInt()) }
@@ -1209,7 +1228,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun startDictation() {
-        if (!conversationActive || requestBusy) return
+        if (!conversationActive || standbyMode || requestBusy) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             status.text = "Recunoașterea vocală română nu este disponibilă pe telefon."
             return
@@ -1321,12 +1340,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         standbyMode = true
         prefs.edit().putBoolean("standby_mode", true).apply()
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
-        status.text = "STANDBY • Spune «Atena» pentru reactivare."
+        status.text = "STANDBY • Aștept local cuvântul «Atena»."
         if (ttsReady) {
             val result = tts?.speak("Am intrat în standby. Spune Atena ca să mă reactivezi.", TextToSpeech.QUEUE_FLUSH, null, "matei_standby")
-            if (result == TextToSpeech.ERROR) scheduleListeningRestart(300)
-        } else {
-            scheduleListeningRestart(250)
+            if (result == TextToSpeech.ERROR) startStandbyWakeService()
+        } else startStandbyWakeService()
+    }
+
+    private fun startStandbyWakeService() {
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, AtenaService::class.java).setAction(AtenaService.ACTION_STANDBY))
+        } catch (e: Exception) {
+            status.text = "Nu pot porni ascultarea locală Atena: ${e.message ?: "eroare Android"}"
+            logDiagnostic("WAKE WORD SERVICE ERROR: ${e.message}")
         }
     }
 
@@ -1352,6 +1378,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             restartPending = false
             mainHandler.removeCallbacksAndMessages(null)
             try { speechRecognizer?.stopListening(); speechRecognizer?.cancel() } catch (_: Exception) {}
+            try { ContextCompat.startForegroundService(this, Intent(this, AtenaService::class.java).setAction(AtenaService.ACTION_ACTIVE)) } catch (_: Exception) {}
             tts?.stop()
             listenButton.text = "🎙"
             listenButton.contentDescription = "Pornește conversația"
@@ -1375,6 +1402,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         listenButton.contentDescription = "Oprește conversația"
         listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF7888.toInt()) }
         status.text = "Matei este activ. Vorbește natural."
+        try { ContextCompat.startForegroundService(this, Intent(this, AtenaService::class.java).setAction(AtenaService.ACTION_ACTIVE)) } catch (_: Exception) {}
         startDictation()
     }
 
@@ -1383,6 +1411,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val key = apiKey()
         if (prompt.isBlank() || requestBusy) return
         mainHandler.removeCallbacks(standbyRunnable)
+        if (Regex("(?i)\\b(cât e ceasul|cat e ceasul|ce oră este|ce ora este|spune-mi ora|ora exactă|ora exacta)\\b").containsMatchIn(prompt)) {
+            val now = java.text.SimpleDateFormat("HH:mm", Locale("ro", "RO")).format(java.util.Date())
+            val reply = "Este ora $now."
+            question.setText("")
+            append("Tu: $prompt\\n\\nMatei: $reply\\n")
+            speak(reply)
+            resetStandbyTimer()
+            return
+        }
         val normalized = normalizeMessageCommand(prompt)
         if (isStandbyCommand(prompt)) {
             question.setText("")
@@ -1557,10 +1594,34 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     history.add(JSONObject().put("role", "assistant").put("content", answer))
                     while (history.size > 14) history.removeAt(0)
                 }
+                saveConversationHistory()
                 return answer
             }
         }
         throw IllegalStateException(lastError)
+    }
+
+    private fun loadConversationHistory() {
+        val saved = prefs.getString("matei_conversation_history", null) ?: return
+        try {
+            val array = JSONArray(saved)
+            synchronized(history) {
+                history.clear()
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    if (item.optString("role") == "user" || item.optString("role") == "assistant") history.add(item)
+                }
+                while (history.size > 40) history.removeAt(0)
+            }
+        } catch (_: Exception) { prefs.edit().remove("matei_conversation_history").apply() }
+    }
+
+    private fun saveConversationHistory() {
+        try {
+            val array = JSONArray()
+            synchronized(history) { history.takeLast(40).forEach { array.put(it) } }
+            prefs.edit().putString("matei_conversation_history", array.toString()).apply()
+        } catch (_: Exception) {}
     }
 
     private fun speakStreamChunk(text: String, index: Int, isFinal: Boolean) {
@@ -1629,6 +1690,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         history.add(JSONObject().put("role", "assistant").put("content", answer))
                         while (history.size > 14) history.removeAt(0)
                     }
+                    saveConversationHistory()
                     if (selectedModel != model) {
                         runOnUiThread { status.text = "Răspuns primit prin model alternativ: $selectedModel • căutare web activă" }
                     }
@@ -1733,8 +1795,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     }
                     if (utteranceId == "matei_standby" && conversationActive) runOnUiThread {
                         standbyMode = true
-                        status.text = "STANDBY • Spune «Atena» pentru reactivare."
-                        scheduleListeningRestart(250)
+                        status.text = "STANDBY • Aștept local cuvântul «Atena»."
+                        startStandbyWakeService()
                     } else if (utteranceId == "matei_reply" && conversationActive) runOnUiThread {
                         resetStandbyTimer()
                         scheduleListeningRestart(350)
@@ -1752,8 +1814,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         if (utteranceId == "matei_standby") {
                             // Chiar dacă motorul TTS nu poate rosti anunțul, intrăm totuși în standby.
                             standbyMode = true
-                            status.text = "STANDBY • Spune «Atena» pentru reactivare."
-                            scheduleListeningRestart(250)
+                            status.text = "STANDBY • Aștept local cuvântul «Atena»."
+                            startStandbyWakeService()
                         } else {
                             resetStandbyTimer()
                             scheduleListeningRestart(350)
@@ -1773,7 +1835,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             logDiagnostic("WHATSAPP: $sendResult")
             prefs.edit().putLong("matei_send_result_shown_at", sendAt).apply()
         }
-        if (conversationActive && !requestBusy && tts?.isSpeaking != true &&
+        if (conversationActive && !standbyMode && !requestBusy && tts?.isSpeaking != true &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             restartPending = false
             scheduleListeningRestart(500)
@@ -1781,8 +1843,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
-        // Păstrăm sesiunea la recrearea Activity; oprirea explicită o șterge în toggleConversation().
+        // Păstrăm sesiunea; serviciul de fundal gestionează cuvântul Atena în standby.
         mainHandler.removeCallbacksAndMessages(null)
+        if (wakeReceiverRegistered) {
+            try { unregisterReceiver(wakeWordReceiver) } catch (_: Exception) {}
+            wakeReceiverRegistered = false
+        }
         try { speechRecognizer?.destroy() } catch (_: Exception) {}
         speechRecognizer = null
         scope.cancel()
