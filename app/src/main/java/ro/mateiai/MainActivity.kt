@@ -128,7 +128,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
             .addHeader("x-goog-api-key", apiKey)
             .post(body.toString().toRequestBody(jsonType)).build()
-        client.newCall(request).execute().use { response ->
+        return client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${raw.take(350)}")
             val obj = JSONObject(raw)
