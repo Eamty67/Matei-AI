@@ -461,7 +461,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun prepareConfirmedCall(command: String): Boolean {
         val raw = command.trim()
-        val target = Regex("(?i)^(?:(?:te rog|poți să|poti sa|vreau să|vreau sa)\\s+)*(?:sună|suna|apelează|apeleaza|formează|formeaza|dă un telefon|da un telefon)(?:-l|-o)?\\s+(?:(?:pe|la|către|catre|lui)\\s+)?(.+)$")
+        val target = Regex("(?i)^(?:(?:te rog|poți să|poti sa|vreau să|vreau sa)\\s+)*(?:sună|suna|sun\\s+o|apelează|apeleaza|formează|formeaza|dă un telefon|da un telefon)(?:-l|-o)?\\s+(?:(?:pe|la|către|catre|lui)\\s+)?(.+)$")
             .find(raw)?.groupValues?.getOrNull(1)?.trim()?.trimEnd('.', ',', ' ')
         if (target.isNullOrBlank()) {
             logDiagnostic("APEL: comanda nu a putut fi interpretată: $raw")
@@ -660,7 +660,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val hasNavigationApp = lower.contains("waze") || lower.contains("google maps") || lower.contains("maps")
         val hasMessageIntent = (lower.contains("mesaj") && (lower.contains("trimite") || lower.contains("scrie") || lower.contains("expedia"))) ||
             listOf("trimite pe whatsapp", "trimite pe messenger", "trimite pe facebook", "trimite pe tiktok", "trimite sms").any { lower.contains(it) }
-        val hasCallIntent = Regex("(?i)\\b(?:sună|suna|apelează|apeleaza|formează|formeaza|dă un telefon|da un telefon)\\b").containsMatchIn(text)
+        val hasCallIntent = Regex("(?i)\\b(?:sună|suna|sun\\s+o|apelează|apeleaza|formează|formeaza|dă un telefon|da un telefon)\\b").containsMatchIn(text)
         if (!actionCommand && !hasYouTube && !hasRouteIntent && !hasMessageIntent && !hasNavigationApp && !hasCallIntent) return false
 
         try {
@@ -1042,6 +1042,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val asksDeferred = (normalized.contains("citește") || normalized.contains("citeste") || normalized.contains("citește-mi") || normalized.contains("citeste-mi")) &&
             (normalized.contains("amânat") || normalized.contains("amanat") || normalized.contains("amânate") || normalized.contains("amanate") || normalized.contains("notific") || normalized.contains("mesajele"))
         val confirmsRead = (normalized.contains("citește acum") || normalized.contains("citeste acum") ||
+            normalized.contains("citesc acum") || normalized.contains("da, citesc") || normalized == "citesc" ||
             normalized.contains("da citește") || normalized.contains("da citeste") ||
             normalized == "citește" || normalized == "citeste" || normalized == "acum" ||
             normalized.contains("citește mesaj") || normalized.contains("citeste mesaj") ||
@@ -1126,7 +1127,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 .put("temperature", 0.3)
                 .put("max_completion_tokens", if (needsWeb) 1100 else 600)
                 .put("reasoning_effort", "low")
-                .put("citation_options", "enabled")
                 .put("stream", false)
             if (needsWeb) {
                 body.put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
