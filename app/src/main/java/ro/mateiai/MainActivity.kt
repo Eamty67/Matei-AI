@@ -184,6 +184,28 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         root.addView(header)
         root.addView(status)
+        val notificationActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val enableNotifications = Button(this).apply {
+            text = "ACTIVEAZĂ NOTIFICĂRILE"
+            textSize = 10f
+            minHeight = 42
+            setOnClickListener {
+                try { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                catch (_: Exception) { status.text = "Deschide Setări Android și caută Acces la notificări." }
+            }
+        }
+        val readDeferred = Button(this).apply {
+            text = "CITEȘTE AMÂNATE"
+            textSize = 10f
+            minHeight = 42
+            setOnClickListener { readDeferredNotifications() }
+        }
+        notificationActions.addView(enableNotifications, LinearLayout.LayoutParams(0, -2, 1f))
+        notificationActions.addView(readDeferred, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(notificationActions)
         root.addView(settings, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
         root.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = 7; bottomMargin = 7 })
         root.addView(inputRow)
@@ -215,6 +237,30 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
+    }
+
+    private fun readDeferredNotifications() {
+        val raw = getSharedPreferences("atena_notifications", MODE_PRIVATE).getString("pending", "[]") ?: "[]"
+        val items = try { org.json.JSONArray(raw) } catch (_: Exception) { org.json.JSONArray() }
+        if (items.length() == 0) {
+            val reply = "Nu ai notificări amânate."
+            append("\\nAtena: $reply\\n")
+            speak(reply)
+            return
+        }
+        val lines = mutableListOf<String>()
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val app = item.optString("app", "o aplicație")
+            val title = item.optString("title", "")
+            val body = item.optString("text", "")
+            val detail = listOf(title, body).filter { it.isNotBlank() }.distinct().joinToString(". ")
+            lines.add("$app: ${detail.ifBlank { "notificare nouă" }}")
+        }
+        getSharedPreferences("atena_notifications", MODE_PRIVATE).edit().putString("pending", "[]").apply()
+        val reply = "Ai ${lines.size} notificări amânate. " + lines.joinToString(". ")
+        append("\\nAtena: $reply\\n")
+        speak(reply)
     }
 
     private fun apiKey(): String = keyBox.text.toString().trim().removePrefix("Bearer ").trim()
@@ -327,6 +373,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val prompt = question.text.toString().trim()
         val key = apiKey()
         if (prompt.isBlank() || requestBusy) return
+        val normalized = prompt.lowercase(Locale("ro", "RO"))
+        if (normalized.contains("citește") && (normalized.contains("amânat") || normalized.contains("notific") || normalized.contains("mesajele"))) {
+            question.setText("")
+            append("Tu: $prompt\\n")
+            readDeferredNotifications()
+            return
+        }
+        if (normalized.contains("mai târziu") || normalized.contains("mai tarziu")) {
+            question.setText("")
+            val reply = "Bine. Am păstrat notificările pentru mai târziu. Spune-mi «Atena, citește notificările amânate» când dorești."
+            append("Tu: $prompt\\n\\nAtena: $reply\\n")
+            speak(reply)
+            return
+        }
         if (key.isBlank()) { status.text = "Introdu mai întâi cheia Groq API."; return }
         question.setText("")
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
