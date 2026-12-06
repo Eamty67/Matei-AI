@@ -11,6 +11,11 @@ import android.speech.SpeechRecognizer
 import android.speech.RecognitionListener
 import android.os.Handler
 import android.os.Looper
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.CancellationSignal
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -33,6 +38,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var keyBox: EditText
@@ -78,6 +85,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val needed = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) needed.add(Manifest.permission.POST_NOTIFICATIONS)
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) needed.add(Manifest.permission.RECORD_AUDIO)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+            needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
         if (needed.isNotEmpty()) ActivityCompat.requestPermissions(this, needed.toTypedArray(), 44)
     }
 
@@ -306,6 +318,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
               lower.startsWith("du-mă") || lower.startsWith("du ma"))) return false
 
         try {
+            val routeRequest = lower.contains("cursă") || lower.contains("cursa") || lower.contains("traseu") || lower.contains("navighează") || lower.contains("navigheaza")
+            if (routeRequest) {
+                val target = text.substringAfter(" către ", "").ifBlank {
+                    text.substringAfter(" catre ", "").ifBlank { text.substringAfter(" la ", "") }
+                }.trim().removeSuffix(" te rog").trim()
+                if (target.isBlank()) {
+                    speak("Spune-mi destinația, de exemplu: caută o cursă către Hotel X.")
+                    return true
+                }
+                startRouteFromCurrentLocation(target, lower.contains("waze"), lower.contains("maps") || lower.contains("google maps"))
+                return true
+            }
             val destination = text.substringAfter(" către ", "").ifBlank {
                 text.substringAfter(" la ", "").takeIf { lower.contains("waze") || lower.contains("maps") }.orEmpty()
             }.trim()
@@ -362,6 +386,131 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             status.text = "Nu am putut deschide aplicația: ${e.message ?: "eroare"}"
             speak("Nu am putut deschide aplicația solicitată.")
             return true
+        }
+    }
+
+    private fun startRouteFromCurrentLocation(destination: String, forceWaze: Boolean, forceMaps: Boolean) {
+        val hasLocation = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!hasLocation) {
+            status.text = "Aștept permisiunea pentru locație."
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 45)
+            speak("Am nevoie de permisiunea de localizare pentru a calcula plecarea de unde ești.")
+            return
+        }
+        status.text = "Îți identific poziția GPS și caut $destination..."
+        scope.launch {
+            try {
+                val origin = currentPhoneLocation()
+                if (origin == null) {
+                    status.text = "Nu am putut obține poziția GPS."
+                    speak("Nu pot determina locația ta acum. Verifică dacă GPS-ul este activ.")
+                    return@launch
+                }
+                val target = withContext(Dispatchers.IO) {
+                    try {
+                        if (Geocoder.isPresent()) {
+                            @Suppress("DEPRECATION")
+                            Geocoder(this@MainActivity, Locale("ro", "RO")).getFromLocationName(destination, 8)
+                                ?.minByOrNull { result ->
+                                    val out = FloatArray(1)
+                                    Location.distanceBetween(origin.latitude, origin.longitude, result.latitude, result.longitude, out)
+                                    out[0]
+                                }
+                        } else null
+                    } catch (_: Exception) { null }
+                }
+                if (target == null) {
+                    val q = java.net.URLEncoder.encode(destination, "UTF-8")
+                    val waze = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://waze.com/ul?q=$q&navigate=yes"))
+                    val maps = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=$q"))
+                    openNavigationChooser(maps, waze, forceWaze, forceMaps)
+                    status.text = "Am transmis destinația $destination către navigație; verifică punctul găsit."
+                    speak("Am preluat locația ta actuală și am trimis destinația $destination către navigație. Verifică dacă este hotelul corect.")
+                    return@launch
+                }
+                val lat = target.latitude
+                val lon = target.longitude
+                val maps = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=$lat,$lon"))
+                val waze = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://waze.com/ul?ll=$lat,$lon&navigate=yes"))
+                openNavigationChooser(maps, waze, forceWaze, forceMaps)
+                val place = target.getAddressLine(0) ?: destination
+                status.text = "Traseu pregătit: poziția ta actuală → $place"
+                speak("Am găsit $destination. Plecarea este poziția ta GPS actuală. Am pregătit traseul către $place.")
+            } catch (e: Exception) {
+                status.text = "Nu am putut calcula traseul: ${e.message ?: "eroare"}"
+                speak("Nu am putut determina locația sau destinația. Încearcă din nou.")
+            }
+        }
+    }
+
+    private fun openNavigationChooser(maps: Intent, waze: Intent, forceWaze: Boolean, forceMaps: Boolean) {
+        when {
+            forceWaze -> startActivity(waze)
+            forceMaps -> startActivity(maps.setPackage("com.google.android.apps.maps"))
+            else -> {
+                val chooser = Intent.createChooser(maps, "Alege aplicația de navigație")
+                chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(waze))
+                startActivity(chooser)
+            }
+        }
+    }
+
+    @Suppress("MissingPermission", "DEPRECATION")
+    private suspend fun currentPhoneLocation(): Location? = suspendCancellableCoroutine { continuation ->
+        val manager = getSystemService(LOCATION_SERVICE) as LocationManager
+        val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) {
+            continuation.resume(null)
+            return@suspendCancellableCoroutine
+        }
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            .filter { provider -> try { manager.isProviderEnabled(provider) } catch (_: Exception) { false } }
+        if (providers.isEmpty()) {
+            continuation.resume(null)
+            return@suspendCancellableCoroutine
+        }
+        var best: Location? = null
+        providers.forEach { provider ->
+            try {
+                val cached = manager.getLastKnownLocation(provider)
+                if (cached != null && (best == null || cached.time > best!!.time)) best = cached
+            } catch (_: Exception) {}
+        }
+        if (best != null && System.currentTimeMillis() - best!!.time < 20_000L) {
+            continuation.resume(best)
+            return@suspendCancellableCoroutine
+        }
+        var finished = false
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                if (!finished && continuation.isActive) {
+                    finished = true
+                    mainHandler.removeCallbacks(timeout)
+                    try { manager.removeUpdates(this) } catch (_: Exception) {}
+                    continuation.resume(location)
+                }
+            }
+        }
+        val timeout = Runnable {
+            if (!finished && continuation.isActive) {
+                finished = true
+                try { manager.removeUpdates(listener) } catch (_: Exception) {}
+                continuation.resume(best)
+            }
+        }
+        try {
+            providers.forEach { provider ->
+                try { manager.requestSingleUpdate(provider, listener, Looper.getMainLooper()) } catch (_: Exception) {}
+            }
+            mainHandler.postDelayed(timeout, 12_000L)
+            continuation.invokeOnCancellation {
+                mainHandler.removeCallbacks(timeout)
+                try { manager.removeUpdates(listener) } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {
+            if (!finished && continuation.isActive) continuation.resume(best)
         }
     }
 
