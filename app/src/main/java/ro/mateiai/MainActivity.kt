@@ -715,7 +715,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         prefs.edit().putString("pending_call_name", name)
             .putString("pending_call_number", number)
             .putBoolean("pending_call_confirmation", true).apply()
-        val confirmation = "Vrei să apelez acum $name, la numărul $number? Spune da pentru apel sau nu pentru anulare."
+        val confirmation = "Vrei să apelez acum pe $name?"
         append("\\nMatei: $confirmation\\n")
         speak(confirmation)
         return true
