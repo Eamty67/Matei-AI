@@ -228,6 +228,50 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         notificationActions.addView(enableNotifications, LinearLayout.LayoutParams(0, -2, 1f))
         notificationActions.addView(readDeferred, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(notificationActions)
+
+        // Panou central pentru permisiunile speciale Android. Fiecare buton
+        // deschide pagina oficială unde utilizatorul acordă sau retrage accesul.
+        val accessCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(0xFF172B43.toInt(), 14f, 0xFF365472.toInt())
+            setPadding(8, 5, 8, 5)
+        }
+        accessCard.addView(label("ACCESE ȘI PERMISIUNI", 12f, cyan, true))
+        accessCard.addView(label("Activează manual accesul pentru funcțiile Matei.", 10f, 0xFFB8C9DD.toInt()))
+        fun accessButton(caption: String, action: () -> Unit) = Button(this).apply {
+            text = caption
+            textSize = 9f
+            minHeight = 38
+            setPadding(3, 0, 3, 0)
+            setOnClickListener {
+                try { action() } catch (_: Exception) {
+                    status.text = "Nu am putut deschide setarea. Caută opțiunea în Setări Android."
+                }
+            }
+        }
+        val accessRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val accessibilityAccess = accessButton("ACCESIBILITATE MATEI") {
+            startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        val notificationAccess = accessButton("ACCES LA NOTIFICĂRI") {
+            startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        accessRow1.addView(accessibilityAccess, LinearLayout.LayoutParams(0, -2, 1f))
+        accessRow1.addView(notificationAccess, LinearLayout.LayoutParams(0, -2, 1f))
+        val accessRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val usageAccess = accessButton("UTILIZARE APLICAȚII") {
+            startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        }
+        val appPermissions = accessButton("PERMISIUNI TELEFON") {
+            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:$packageName")))
+        }
+        accessRow2.addView(usageAccess, LinearLayout.LayoutParams(0, -2, 1f))
+        accessRow2.addView(appPermissions, LinearLayout.LayoutParams(0, -2, 1f))
+        accessCard.addView(accessRow1)
+        accessCard.addView(accessRow2)
+        root.addView(accessCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 5 })
+
         root.addView(settings, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
         root.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = 7; bottomMargin = 7 })
         root.addView(inputRow)
