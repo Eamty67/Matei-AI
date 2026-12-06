@@ -79,6 +79,11 @@ class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.On
             .put("key", sbn.key)
             .put("time", System.currentTimeMillis())
         savePending(item)
+        // Marchează alegerea vocală pentru notificarea tocmai anunțată.
+        getSharedPreferences("atena_notifications", MODE_PRIVATE).edit()
+            .putBoolean("awaiting_read_choice", true)
+            .putString("last_announced_key", sbn.key)
+            .apply()
 
         // Anunțăm o singură dată expeditorul; conținutul se citește numai după acord.
         val sender = title.ifBlank { "un expeditor necunoscut" }
