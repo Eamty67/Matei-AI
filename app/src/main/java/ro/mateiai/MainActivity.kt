@@ -235,6 +235,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (prompt.isBlank() || requestBusy) return
         if (key.isBlank()) { status.text = "Introdu mai întâi cheia Groq API."; return }
         question.setText("")
+        try { speechRecognizer?.cancel() } catch (_: Exception) {}
         append("Tu: $prompt\n")
         status.text = "Matei caută pe internet și pregătește răspunsul..."
         requestBusy = true
@@ -287,7 +288,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     val detail = try { JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty() } catch (_: Exception) { "" }
                     lastError = "Groq HTTP ${response.code}: ${if (detail.isNotBlank()) detail else raw.take(250)}"
                     if (response.code == 429 && index < models.lastIndex) {
-                        status.text = "Limita modelului ${selectedModel} atinsă. Încerc automat ${models[index + 1]}..."
+                        runOnUiThread { status.text = "Limita modelului ${selectedModel} atinsă. Încerc automat ${models[index + 1]}..." }
                     } else {
                         throw IllegalStateException(lastError)
                     }
