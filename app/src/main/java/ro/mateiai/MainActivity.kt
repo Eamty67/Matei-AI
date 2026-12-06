@@ -483,8 +483,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun isLatestReadRequest(value: String): Boolean {
         val n = normalizeMessageCommand(value)
         if (isDeferredReadRequest(value)) return false
+        val asksEmail = n.contains("email") || n.contains("e mail") || n.contains("mail")
         return n == "citeste" || n == "citesc" || n == "citeste acum" || n == "citesc acum" ||
             n == "acum" || n.contains("citeste mesaj") || n.contains("citeste mi mesaj") ||
+            n.contains("citeste email") || n.contains("citeste e mail") || n.contains("citeste mail") ||
+            n.contains("citeste ultimul email") || n.contains("citeste ultimul mail") ||
+            (asksEmail && (n.contains("citeste") || n.contains("citesc") || n.contains("ultimul"))) ||
             n.contains("cine ti a trimis") || n.contains("cine mi a trimis") ||
             n.contains("de la cine") && (n.contains("mesaj") || n.contains("scris")) ||
             n.contains("cine mi a scris") || n.contains("cine ti a scris") ||
@@ -530,11 +534,29 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (item == null) { speak("Nu pot identifica mesajul."); return }
         val app = item.optString("app", "aplicație")
         val sender = item.optString("title", "expeditor necunoscut")
-        val body = item.optString("text", "")
+        var body = item.optString("text", "")
+        val isGmail = item.optString("package") == "com.google.android.gm" ||
+            app.contains("gmail", ignoreCase = true)
+        if (isGmail) {
+            val gmailPrefs = getSharedPreferences("atena_private", MODE_PRIVATE)
+            val visibleAt = gmailPrefs.getLong("matei_gmail_visible_at", 0L)
+            val visibleText = gmailPrefs.getString("matei_gmail_visible_text", "").orEmpty()
+            // Conținutul este preluat numai din mesajul Gmail afișat efectiv pe ecran,
+            // prin serviciul Accessibility activat explicit de utilizator.
+            if (visibleText.isNotBlank() && System.currentTimeMillis() - visibleAt < 10 * 60 * 1000L) {
+                body = visibleText
+            } else {
+                val reply = "Am detectat e-mailul de la $sender, dar notificarea Gmail nu conține mesajul complet. Deschide e-mailul în Gmail, lasă-l afișat pe ecran și spune din nou: citește e-mailul."
+                notificationKeysAfterSpeech = emptySet()
+                append("\\nMatei: $reply\\n")
+                speak(reply)
+                return
+            }
+        }
         val reply = if (body.isBlank() || body == sender) {
             "Notificare de la $sender în $app. Android nu a transmis conținutul mesajului în notificare."
         } else {
-            "Mesaj de la $sender în $app. $body"
+            if (isGmail) "E-mail de la $sender. $body" else "Mesaj de la $sender în $app. $body"
         }
         notificationKeysAfterSpeech = item.optString("key").takeIf { it.isNotBlank() }?.let { setOf(it) } ?: emptySet()
         append("\\nMatei: $reply\\n")
