@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -29,22 +30,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var chatBox: TextView
     private lateinit var question: EditText
     private lateinit var status: TextView
+    private lateinit var listenButton: Button
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var conversationActive = false
+    private var requestBusy = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val client = OkHttpClient.Builder().connectTimeout(25, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder().connectTimeout(25, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).build()
     private val prefs by lazy { getSharedPreferences("matei_private", MODE_PRIVATE) }
-    private val model = "gemini-3.5-flash"
-    private val history = JSONArray()
+    private val model = "openai/gpt-oss-20b"
+    private val history = mutableListOf<JSONObject>()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
         requestRuntimePermissions()
-        try {
-            ContextCompat.startForegroundService(this, Intent(this, MateiService::class.java))
-        } catch (_: Exception) { }
+        try { ContextCompat.startForegroundService(this, Intent(this, MateiService::class.java)) } catch (_: Exception) {}
         buildScreen()
     }
 
@@ -57,97 +59,201 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun buildScreen() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 18, 18, 12); setBackgroundColor(0xFF101827.toInt()) }
-        val title = TextView(this).apply { text = "MATEI AI"; textSize = 25f; setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER; setPadding(0, 8, 0, 4) }
-        status = TextView(this).apply { text = "Asistent vocal • Română"; textSize = 13f; gravity = Gravity.CENTER; setTextColor(0xFF9FB2D0.toInt()); setPadding(0, 0, 0, 12) }
-        keyBox = EditText(this).apply { hint = "Introdu cheia Gemini API"; setSingleLine(true); setTextColor(-1); setHintTextColor(0xFF9FB2D0.toInt()); setText(prefs.getString("api_key", "")); setPadding(12, 8, 12, 8) }
-        val save = Button(this).apply { text = "Salvează cheia pe telefon"; setOnClickListener { prefs.edit().putString("api_key", keyBox.text.toString().trim()).apply(); status.text = "Cheia este salvată local." } }
-        chatBox = TextView(this).apply { text = "Salut! Sunt Matei. Întreabă-mă orice."; textSize = 16f; setTextColor(0xFFF2F5FA.toInt()); setPadding(12, 12, 12, 12) }
+        val title = TextView(this).apply { text = "MATEI AI"; textSize = 25f; setTextColor(-1); gravity = Gravity.CENTER; setPadding(0, 8, 0, 4) }
+        status = TextView(this).apply { text = "Asistent vocal • Română • Groq + căutare web"; textSize = 13f; gravity = Gravity.CENTER; setTextColor(0xFF9FB2D0.toInt()); setPadding(0, 0, 0, 12) }
+        keyBox = EditText(this).apply {
+            hint = "Introdu cheia Groq API (gsk_...)"; setSingleLine(true); inputType = 129
+            setTextColor(-1); setHintTextColor(0xFF9FB2D0.toInt()); setText(prefs.getString("groq_key", "")); setPadding(12, 8, 12, 8)
+        }
+        val save = Button(this).apply { text = "Salvează cheia pe telefon"; setOnClickListener {
+            val key = keyBox.text.toString().trim().removePrefix("Bearer ").trim()
+            prefs.edit().putString("groq_key", key).apply()
+            status.text = if (key.isBlank()) "Introdu cheia Groq API." else "Cheia Groq este salvată local."
+        } }
+        val test = Button(this).apply { text = "Testează Groq + internet"; setOnClickListener { testConnection() } }
+        chatBox = TextView(this).apply { text = "Salut! Sunt Matei. Întreabă-mă orice. Pentru informații actuale caut online."; textSize = 16f; setTextColor(0xFFF2F5FA.toInt()); setPadding(12, 12, 12, 12) }
         val scroll = ScrollView(this).apply { addView(chatBox) }
         question = EditText(this).apply { hint = "Scrie aici întrebarea..."; setTextColor(-1); setHintTextColor(0xFF9FB2D0.toInt()) }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val mic = Button(this).apply { text = "🎙"; setOnClickListener { startDictation() } }
         val send = Button(this).apply { text = "Trimite"; setOnClickListener { sendQuestion() } }
         row.addView(mic, LinearLayout.LayoutParams(0, -2, 1f)); row.addView(send, LinearLayout.LayoutParams(0, -2, 2f))
-        root.addView(title); root.addView(status); root.addView(keyBox); root.addView(save)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)); root.addView(question); root.addView(row)
+        listenButton = Button(this).apply { text = "PORNEȘTE CONVERSAȚIA VOCALĂ"; setOnClickListener { toggleConversation() } }
+        root.addView(title); root.addView(status); root.addView(keyBox); root.addView(save); root.addView(test)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)); root.addView(question); root.addView(row); root.addView(listenButton)
         setContentView(root)
     }
 
+    private fun apiKey(): String = keyBox.text.toString().trim().removePrefix("Bearer ").trim()
+
     private fun startDictation() {
+        if (requestBusy) return
         try {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ro-RO")
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "Te ascult")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Matei te ascultă")
             }
             @Suppress("DEPRECATION")
             startActivityForResult(intent, 45)
         } catch (_: Exception) { status.text = "Dictarea vocală nu este disponibilă pe acest telefon." }
     }
 
+    private fun toggleConversation() {
+        conversationActive = !conversationActive
+        if (conversationActive) {
+            listenButton.text = "OPREȘTE CONVERSAȚIA VOCALĂ"
+            status.text = "Matei este activ. Vorbește în română."
+            startDictation()
+        } else {
+            listenButton.text = "PORNEȘTE CONVERSAȚIA VOCALĂ"
+            tts?.stop()
+            status.text = "Conversația vocală a fost oprită."
+        }
+    }
+
     @Deprecated("Deprecated by Android")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 45 && resultCode == Activity.RESULT_OK) {
-            question.setText(data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty())
+            val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            question.setText(spoken)
             sendQuestion()
+        } else if (requestCode == 45 && conversationActive && !requestBusy) {
+            scope.launch { delay(500); if (conversationActive) startDictation() }
         }
     }
 
     private fun sendQuestion() {
         val prompt = question.text.toString().trim()
-        val apiKey = keyBox.text.toString().trim()
-        if (prompt.isBlank()) return
-        if (apiKey.isBlank()) { status.text = "Introdu mai întâi cheia Gemini API."; return }
+        val key = apiKey()
+        if (prompt.isBlank() || requestBusy) return
+        if (key.isBlank()) { status.text = "Introdu mai întâi cheia Groq API."; return }
         question.setText("")
         append("Tu: $prompt\n")
-        status.text = "Matei caută și pregătește răspunsul..."
-        val parts = JSONArray().put(JSONObject().put("text", prompt))
-        history.put(JSONObject().put("role", "user").put("parts", parts))
+        status.text = "Matei caută pe internet și pregătește răspunsul..."
+        requestBusy = true
         scope.launch {
             try {
-                val answer = withContext(Dispatchers.IO) { callGemini(apiKey) }
+                val answer = withContext(Dispatchers.IO) { callGroq(key, prompt) }
                 append("\nMatei: $answer\n\n")
-                status.text = "Conectat la Gemini • Google Search activ"
+                status.text = "Răspuns primit de la Groq • căutare web disponibilă"
                 speak(answer)
-                history.put(JSONObject().put("role", "model").put("parts", JSONArray().put(JSONObject().put("text", answer))))
+                requestBusy = false
             } catch (e: Exception) {
+                requestBusy = false
                 status.text = "Eroare conexiune: " + (e.message ?: "necunoscută")
-                append("\nMatei: Nu am putut obține răspunsul. Verifică internetul, cheia și modelul Gemini.\n")
+                append("\nMatei: Nu am putut obține răspunsul. Verifică cheia Groq și internetul.\n")
+                if (conversationActive) scope.launch { delay(700); startDictation() }
             }
         }
     }
 
-    private fun callGemini(apiKey: String): String {
-        val contents = JSONArray()
-        for (i in 0 until history.length()) contents.put(history.getJSONObject(i))
-        val tools = JSONArray().put(JSONObject().put("google_search", JSONObject()))
-        val body = JSONObject().put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Ești Matei, un asistent AI personal. Vorbești exclusiv în limba română, natural, concis și prietenos, cu voce masculină prin sinteza vocală a telefonului. Răspunde exact la întrebarea utilizatorului. Pentru informații actuale folosește Google Search; nu inventa date."))))
-            .put("contents", contents).put("tools", tools)
+    private fun callGroq(key: String, prompt: String): String {
+        val messages = JSONArray()
+        messages.put(JSONObject().put("role", "system").put("content",
+            "Ești Matei, asistentul AI personal al utilizatorului. Vorbești exclusiv în limba română, natural, direct și relevant pentru întrebarea exactă. Nu schimba subiectul și nu răspunde cu informații fără legătură. Pentru informații actuale, verifică online folosind browser_search. Nu inventa date, prețuri, cote sau evenimente. Dacă nu poți verifica ceva, spune clar. Răspunsurile sunt pentru voce: propoziții normale, fără Markdown, fără tabele, fără adrese web și fără simboluri decorative. Răspunde întâi la cerere, apoi explică pe scurt."
+        ))
+        val recent = history.takeLast(12)
+        recent.forEach { messages.put(it) }
+        messages.put(JSONObject().put("role", "user").put("content", prompt))
+        val body = JSONObject()
+            .put("model", model)
+            .put("messages", messages)
+            .put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
+            .put("tool_choice", "auto")
+            .put("temperature", 1)
+            .put("max_completion_tokens", 1200)
+            .put("reasoning_effort", "low")
+            .put("stream", false)
         val request = Request.Builder()
-            .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
-            .addHeader("x-goog-api-key", apiKey)
+            .url("https://api.groq.com/openai/v1/chat/completions")
+            .addHeader("Authorization", "Bearer $key")
+            .addHeader("Content-Type", "application/json")
             .post(body.toString().toRequestBody(jsonType)).build()
-        return client.newCall(request).execute().use { response ->
+        client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}: ${raw.take(350)}")
+            if (!response.isSuccessful) throw IllegalStateException("Groq HTTP ${response.code}: ${raw.take(450)}")
             val obj = JSONObject(raw)
-            val candidates = obj.optJSONArray("candidates") ?: throw IllegalStateException("Gemini nu a returnat un răspuns.")
-            val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
-            val out = StringBuilder()
-            for (i in 0 until parts.length()) out.append(parts.optJSONObject(i)?.optString("text").orEmpty())
-            out.toString().trim().ifBlank { "Nu am primit text în răspuns." }
+            val choices = obj.optJSONArray("choices") ?: throw IllegalStateException("Groq nu a returnat un răspuns.")
+            val message = choices.optJSONObject(0)?.optJSONObject("message") ?: throw IllegalStateException("Lipsește mesajul Groq.")
+            val answer = message.optString("content").trim()
+            if (answer.isBlank()) throw IllegalStateException("Groq nu a returnat text. Verifică limita modelului.")
+            synchronized(history) {
+                history.add(JSONObject().put("role", "user").put("content", prompt))
+                history.add(JSONObject().put("role", "assistant").put("content", answer))
+                while (history.size > 14) history.removeAt(0)
+            }
+            answer
         }
     }
 
-    private fun append(text: String) { chatBox.append(text); (chatBox.parent as? ScrollView)?.post { (chatBox.parent as ScrollView).fullScroll(View.FOCUS_DOWN) } }
-    private fun speak(text: String) { if (ttsReady) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "matei_reply") }
+    private fun testConnection() {
+        val key = apiKey()
+        if (key.isBlank()) { status.text = "Introdu cheia Groq înainte de test."; return }
+        status.text = "Se verifică Groq și browser_search..."
+        scope.launch {
+            try {
+                val answer = withContext(Dispatchers.IO) {
+                    val messages = JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", "Răspunde foarte scurt în română. Folosește efectiv browser_search și spune ce ai verificat online."))
+                        .put(JSONObject().put("role", "user").put("content", "Folosește browser_search pentru a verifica data curentă și o informație recentă despre România."))
+                    val body = JSONObject().put("model", model).put("messages", messages)
+                        .put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
+                        .put("tool_choice", "required").put("max_completion_tokens", 500)
+                        .put("reasoning_effort", "low").put("stream", false)
+                    val request = Request.Builder().url("https://api.groq.com/openai/v1/chat/completions")
+                        .addHeader("Authorization", "Bearer $key").addHeader("Content-Type", "application/json")
+                        .post(body.toString().toRequestBody(jsonType)).build()
+                    client.newCall(request).execute().use { response ->
+                        val raw = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) throw IllegalStateException("Groq HTTP ${response.code}: ${raw.take(450)}")
+                        JSONObject(raw).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content")?.trim()
+                            ?.takeIf { it.isNotBlank() } ?: throw IllegalStateException("Nu a venit răspuns după căutarea web.")
+                    }
+                }
+                status.text = "GROQ CONECTAT + CĂUTARE WEB: $answer"
+                prefs.edit().putString("groq_key", key).apply()
+            } catch (e: Exception) { status.text = "TEST EȘUAT: ${e.message}" }
+        }
+    }
+
+    private fun append(text: String) {
+        chatBox.append(text)
+        (chatBox.parent as? ScrollView)?.post { (chatBox.parent as ScrollView).fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun speak(text: String) {
+        if (!ttsReady) { if (conversationActive) scope.launch { delay(500); startDictation() }; return }
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "matei_reply")
+    }
+
     override fun onInit(statusCode: Int) {
         if (statusCode == TextToSpeech.SUCCESS) {
             val result = tts?.setLanguage(Locale("ro", "RO"))
             ttsReady = result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
-            tts?.setSpeechRate(1.05f)
+            tts?.setPitch(0.88f)
+            tts?.setSpeechRate(1.0f)
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) {
+                    if (utteranceId == "matei_reply" && conversationActive) runOnUiThread {
+                        scope.launch { delay(350); if (conversationActive) startDictation() }
+                    }
+                }
+                @Deprecated("Deprecated by Android")
+                override fun onError(utteranceId: String?) {
+                    if (conversationActive) runOnUiThread { startDictation() }
+                }
+            })
         }
     }
-    override fun onDestroy() { scope.cancel(); tts?.stop(); tts?.shutdown(); super.onDestroy() }
+
+    override fun onDestroy() {
+        conversationActive = false
+        scope.cancel()
+        tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
+    }
 }
