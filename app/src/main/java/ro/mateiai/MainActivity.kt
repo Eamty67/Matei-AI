@@ -739,11 +739,36 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         return true
     }
 
+    // Normalizează confirmările vorbite; refuzul are întotdeauna prioritate.
+    private fun isNegativeActionConfirmation(normalized: String): Boolean {
+        return normalized == "nu" ||
+            normalized.startsWith("nu ") ||
+            normalized.contains("anuleaza") ||
+            normalized.contains("renunta") ||
+            normalized.contains("opreste") ||
+            normalized.contains("nu trimite") ||
+            normalized.contains("nu suna") ||
+            normalized.contains("nu apela") ||
+            normalized.contains("nu confirma")
+    }
+
     private fun handlePendingCallConfirmation(answer: String): Boolean {
         if (!prefs.getBoolean("pending_call_confirmation", false)) return false
-        val normalized = answer.trim().lowercase(Locale("ro", "RO")).replace(Regex("[.!?,]"), "").trim()
-        val yes = normalized in setOf("da", "da sună", "da suna", "apelează", "apeleaza", "confirm", "confirmă", "confirma", "ok", "okay", "poți suna", "poti suna")
-        val no = normalized in setOf("nu", "anulează", "anuleaza", "oprește", "opreste", "nu suna", "nu sună")
+        val normalized = normalizeMessageCommand(answer)
+        val no = isNegativeActionConfirmation(normalized)
+        val yes = !no && (
+            normalized in setOf("da", "ok", "okay", "sigur", "confirm", "confirma", "confirmat",
+                "da suna", "da suna acum", "suna", "suna acum", "apeleaza", "apeleaza acum",
+                "formeaza", "da telefon", "poti suna", "poti sa suni", "poti apela",
+                "executa", "continua", "mergi mai departe") ||
+            normalized.startsWith("da ") ||
+            normalized.startsWith("confirm ") ||
+            normalized.startsWith("confirma ") ||
+            normalized.startsWith("suna ") ||
+            normalized.startsWith("apeleaza ") ||
+            normalized.startsWith("poti sa suni") ||
+            normalized.startsWith("poti sa apelezi")
+        )
         if (!yes && !no) {
             speak("Confirmi apelul sau îl anulez? Spune da sau nu.")
             return true
@@ -800,17 +825,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun handlePendingMessageConfirmation(answer: String): Boolean {
         if (!prefs.getBoolean("pending_message_confirmation", false)) return false
-        val normalized = answer.trim().lowercase(Locale("ro", "RO"))
-            .replace(Regex("[.!?,;:]"), " ").replace(Regex("\\s+"), " ").trim()
-        val yes = normalized in setOf(
-            "da", "da trimite", "da poți trimite", "da poti trimite",
-            "ok", "okay", "sigur", "poți trimite", "poti trimite",
-            "confirm", "confirmă", "confirma", "trimite", "trimite mesajul",
-            "poți să trimiți", "poti sa trimiti"
-        )
-        val no = normalized in setOf(
-            "nu", "anulează", "anuleaza", "oprește", "opreste",
-            "nu trimite", "nu trimite mesajul", "renunță", "renunta"
+        val normalized = normalizeMessageCommand(answer)
+        val no = isNegativeActionConfirmation(normalized)
+        val yes = !no && (
+            normalized in setOf(
+                "da", "ok", "okay", "sigur", "confirm", "confirma", "confirmat",
+                "trimite", "trimite mesajul", "trimite mesaj", "trimite acum",
+                "trimite mesajul acum", "da trimite", "da trimite mesajul",
+                "da confirma", "poti trimite", "poti sa trimiti", "poate trimite",
+                "executa", "continua", "mergi mai departe", "este in regula"
+            ) ||
+            normalized.startsWith("da ") ||
+            normalized.startsWith("confirm ") ||
+            normalized.startsWith("confirma ") ||
+            normalized.startsWith("trimite ") ||
+            normalized.startsWith("poti sa trimiti") ||
+            normalized.startsWith("poti trimite") ||
+            normalized.startsWith("sigur ")
         )
         if (!yes && !no) {
             speak("Am nevoie de un răspuns clar: confirmi trimiterea sau anulez?")
