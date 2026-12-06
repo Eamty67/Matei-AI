@@ -1119,7 +1119,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             if (speechRecognizer == null) {
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).also { recognizer ->
                     recognizer.setRecognitionListener(object : RecognitionListener {
-                        override fun onReadyForSpeech(params: Bundle?) { status.text = "MATEI TE ASCULTĂ • Vorbește natural" }
+                        override fun onReadyForSpeech(params: Bundle?) {
+                            status.text = if (standbyMode) "STANDBY • Aștept «Atena»" else "MATEI TE ASCULTĂ • Vorbește natural"
+                            if (!standbyMode) resetStandbyTimer()
+                        }
                         override fun onBeginningOfSpeech() {
                             if (!standbyMode) mainHandler.removeCallbacks(standbyRunnable)
                             status.text = if (standbyMode) "Verific comanda de reactivare…" else "TE ASCULT…"
@@ -1129,7 +1132,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         override fun onEndOfSpeech() { status.text = "Am auzit. Pregătesc răspunsul…" }
                         override fun onError(error: Int) {
                             if (conversationActive && !requestBusy) {
-                                if (!standbyMode) resetStandbyTimer()
+                                // Erorile de recunoaștere nu sunt activitate vocală.
+                                // Păstrăm cronometrul inițial de 30 de secunde.
                                 scheduleListeningRestart(650)
                             }
                         }
@@ -1137,10 +1141,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
                             if (standbyMode) {
                                 val wakeText = spoken.lowercase(Locale("ro", "RO"))
-                                if (wakeText.contains("matei")) {
+                                if (wakeText.contains("atena")) {
                                     standbyMode = false
-                                    val command = spoken.replace(Regex("(?i)\\bmatei\\b[, ]*"), "").trim()
-                                    status.text = "Matei s-a reactivat. Te ascult."
+                                    val command = spoken.replace(Regex("(?i)\\batena\\b[, ]*"), "").trim()
+                                    status.text = "Atena a reactivat Matei. Te ascult."
+                                    resetStandbyTimer()
                                     if (command.isNotBlank()) {
                                         question.setText(command)
                                         sendQuestion()
@@ -1149,7 +1154,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             } else if (spoken.isNotBlank() && conversationActive && !requestBusy) {
                                 mainHandler.removeCallbacks(standbyRunnable)
                                 question.setText(spoken)
-                                sendQuestion()
+                                if (isStandbyCommand(spoken)) enterStandbyNow() else sendQuestion()
                             } else if (conversationActive && !requestBusy) {
                                 resetStandbyTimer()
                                 scheduleListeningRestart(350)
@@ -1176,6 +1181,32 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         } catch (e: Exception) {
             status.text = "Nu pot porni ascultarea: ${e.message ?: "eroare microfon"}"
             if (conversationActive) scheduleListeningRestart(1200)
+        }
+    }
+
+    private fun isStandbyCommand(text: String): Boolean {
+        val normalized = text.lowercase(Locale("ro", "RO"))
+            .replace("ă", "a").replace("â", "a").replace("î", "i")
+            .replace("ș", "s").replace("ş", "s").replace("ț", "t").replace("ţ", "t")
+        return normalized.contains("standby") ||
+            normalized.contains("intra in asteptare") ||
+            normalized.contains("treci in asteptare") ||
+            normalized.contains("intra in standby") ||
+            normalized.contains("treci in standby")
+    }
+
+    private fun enterStandbyNow() {
+        if (!conversationActive || requestBusy || standbyMode) return
+        mainHandler.removeCallbacks(standbyRunnable)
+        restartPending = false
+        try { speechRecognizer?.cancel() } catch (_: Exception) {}
+        status.text = "Matei intră în standby."
+        if (ttsReady) {
+            tts?.speak("Am intrat în standby. Spune Atena ca să mă reactivezi.", TextToSpeech.QUEUE_FLUSH, null, "matei_standby")
+        } else {
+            standbyMode = true
+            status.text = "STANDBY • Spune «Atena» pentru reactivare."
+            scheduleListeningRestart(250)
         }
     }
 
@@ -1231,6 +1262,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (prompt.isBlank() || requestBusy) return
         mainHandler.removeCallbacks(standbyRunnable)
         val normalized = prompt.lowercase(Locale("ro", "RO"))
+        if (isStandbyCommand(prompt)) {
+            question.setText("")
+            append("Tu: $prompt\\n")
+            enterStandbyNow()
+            return
+        }
         val asksDeferred = (normalized.contains("citește") || normalized.contains("citeste") || normalized.contains("citește-mi") || normalized.contains("citeste-mi")) &&
             (normalized.contains("amânat") || normalized.contains("amanat") || normalized.contains("amânate") || normalized.contains("amanate") || normalized.contains("notific") || normalized.contains("mesajele"))
         val confirmsRead = (normalized.contains("citește acum") || normalized.contains("citeste acum") ||
