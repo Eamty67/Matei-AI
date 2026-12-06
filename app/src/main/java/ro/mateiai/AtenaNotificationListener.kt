@@ -63,6 +63,15 @@ class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.On
         if (!seen.add(identity)) return
         if (seen.size > 200) seen.remove(seen.first())
 
+        // Unele aplicații republică aceeași notificare de mai multe ori.
+        // Păstrăm ultima amprentă anunțată și între recreările serviciului.
+        val announcementPrefs = getSharedPreferences("atena_notification_announcements", MODE_PRIVATE)
+        val signature = "${sbn.packageName}|${title.trim().lowercase(Locale.ROOT)}|${body.trim().lowercase(Locale.ROOT)}"
+        val previousSignature = announcementPrefs.getString("last_signature", null)
+        val previousAt = announcementPrefs.getLong("last_at", 0L)
+        val now = System.currentTimeMillis()
+        if (signature == previousSignature && now - previousAt < 120_000L) return
+
         val appName = try {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
         } catch (_: Exception) { sbn.packageName.substringAfterLast('.') }
@@ -76,10 +85,11 @@ class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.On
             .put("time", System.currentTimeMillis())
         savePending(item)
 
-        // Nu citim niciodată corpul notificării automat. Cerem acordul utilizatorului.
+        // Anunțăm o singură dată expeditorul; conținutul se citește numai după acord.
         val sender = title.ifBlank { "un expeditor necunoscut" }
-        val prompt = "Ai primit o notificare de la $sender, în aplicația $appName. Citesc acum sau amân pentru mai târziu?"
-        if (ready) speaker?.speak(prompt, TextToSpeech.QUEUE_ADD, null, "permission_${sbn.postTime}")
+        val prompt = "Ai primit un mesaj de la $sender. Îl citesc acum sau mai târziu?"
+        announcementPrefs.edit().putString("last_signature", signature).putLong("last_at", now).apply()
+        if (ready) speaker?.speak(prompt, TextToSpeech.QUEUE_FLUSH, null, "matei_notification_${sbn.postTime}")
     }
 
     private fun savePending(item: JSONObject) {
