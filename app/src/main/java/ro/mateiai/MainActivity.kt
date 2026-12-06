@@ -844,7 +844,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             normalized.startsWith("sigur ")
         )
         if (!yes && !no) {
-            speak("Am nevoie de un răspuns clar: confirmi trimiterea sau anulez?")
+            // Nu păstrăm confirmarea în așteptare: evităm bucla în care Matei
+            // își aude propria întrebare și o repetă la nesfârșit.
+            prefs.edit().remove("pending_message_confirmation").remove("pending_message_app")
+                .remove("pending_message_package").remove("pending_message_name")
+                .remove("pending_message_number").remove("pending_message_text").apply()
+            prefs.edit().putBoolean("matei_send_armed", false).apply()
+            logDiagnostic("WHATSAPP: răspuns neclar la confirmare; mesajul NU a fost trimis, confirmarea a fost închisă.")
+            speak("Nu am înțeles confirmarea. Nu am trimis mesajul. Repetă comanda când dorești.")
             return true
         }
         if (no) {
@@ -869,7 +876,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (app == "WhatsApp" && !isMateiAccessibilityEnabled()) {
             prefs.edit().putBoolean("matei_send_armed", false).apply()
             logDiagnostic("WHATSAPP: serviciul de accesibilitate Matei nu este activ; trimiterea automată nu poate continua.")
-            speak("Pentru trimiterea WhatsApp fără să atingi telefonul, activează ACCESIBILITATE MATEI în setările Android și repetă comanda. Nu am trimis mesajul.")
+            prefs.edit().remove("pending_message_confirmation").remove("pending_message_app")
+                .remove("pending_message_package").remove("pending_message_name")
+                .remove("pending_message_number").remove("pending_message_text").apply()
+            speak("Accesibilitatea Matei nu este activă. Nu am trimis mesajul. Activeaz-o și repetă comanda.")
             return true
         }
         val digits = number.filter { it.isDigit() }
@@ -892,8 +902,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             } else if (app == "SMS") {
                 android.net.Uri.parse("smsto:$number").buildUpon().appendQueryParameter("sms_body", message).build()
             } else {
-                prefs.edit().putBoolean("matei_send_armed", false).apply()
-                speak("$app nu permite o trimitere automată sigură pe această versiune. Am păstrat confirmarea, dar nu voi pretinde că mesajul a fost trimis.")
+                prefs.edit().putBoolean("matei_send_armed", false)
+                    .remove("pending_message_confirmation").remove("pending_message_app")
+                    .remove("pending_message_package").remove("pending_message_name")
+                    .remove("pending_message_number").remove("pending_message_text").apply()
+                speak("$app nu permite trimiterea automată sigură. Mesajul nu a fost trimis.")
                 return true
             }
             val launch = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -906,7 +919,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 .remove("pending_message_package").remove("pending_message_name")
                 .remove("pending_message_number").remove("pending_message_text").apply()
         } catch (e: Exception) {
-            prefs.edit().putBoolean("matei_send_armed", false).putString("matei_send_result", "NU TRIMIS: ${e.javaClass.simpleName}: ${e.message ?: "eroare fără detalii"}").apply()
+            prefs.edit().putBoolean("matei_send_armed", false)
+                .remove("pending_message_confirmation").remove("pending_message_app")
+                .remove("pending_message_package").remove("pending_message_name")
+                .remove("pending_message_number").remove("pending_message_text")
+                .putString("matei_send_result", "NU TRIMIS: ${e.javaClass.simpleName}: ${e.message ?: "eroare fără detalii"}").apply()
             logDiagnostic("MESAJ EȘUAT: ${e.javaClass.simpleName}: ${e.message ?: "eroare fără detalii"}")
             status.text = "MESAJ NETRIMIS — vezi jurnalul de erori de pe ecran."
             speak("Nu am putut deschide conversația. Mesajul nu a fost trimis. Eroarea rămâne afișată.")
