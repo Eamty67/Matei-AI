@@ -282,7 +282,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             minHeight = 44
             setTextColor(Color.WHITE)
             background = rounded(0xFFB64B5B.toInt(), 22f)
-            setOnClickListener { stopMateiVoice() }
+            setOnClickListener { stopAtenaVoice() }
         }
         // Microfon rotund, centrat și complet deasupra barei Android.
         val micSize = (76 * resources.displayMetrics.density).toInt()
