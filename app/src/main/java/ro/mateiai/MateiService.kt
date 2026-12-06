@@ -1,4 +1,4 @@
-package ro.mateiai
+package ro.atenaai
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,22 +8,22 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 
-class MateiService : Service() {
+class AtenaService : Service() {
     override fun onCreate() {
         super.onCreate()
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(NotificationChannel("matei_alive", "Matei AI", NotificationManager.IMPORTANCE_LOW))
+            manager.createNotificationChannel(NotificationChannel("atena_alive", "Atena AI", NotificationManager.IMPORTANCE_LOW))
         }
         val notification: Notification = if (Build.VERSION.SDK_INT >= 26) {
-            Notification.Builder(this, "matei_alive")
-                .setContentTitle("Matei AI este activ")
+            Notification.Builder(this, "atena_alive")
+                .setContentTitle("Atena AI este activ")
                 .setContentText("Serviciul de fundal este pornit.")
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setOngoing(true).build()
         } else {
             @Suppress("DEPRECATION")
-            Notification.Builder(this).setContentTitle("Matei AI este activ")
+            Notification.Builder(this).setContentTitle("Atena AI este activ")
                 .setContentText("Serviciul de fundal este pornit.")
                 .setSmallIcon(android.R.drawable.ic_dialog_info).setOngoing(true).build()
         }
