@@ -112,168 +112,102 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun buildScreen() {
-        val panel = 0xFF122238.toInt()
-        val cyan = 0xFF55D8E8.toInt()
-        val green = 0xFF45D6A0.toInt()
-        fun rounded(color: Int, radius: Float = 18f, stroke: Int = 0): GradientDrawable =
+        val ink = 0xFF101A3A.toInt()
+        val cyan = 0xFF36D9E8.toInt()
+        val mint = 0xFF55E6B0.toInt()
+        val orange = 0xFFFFB45C.toInt()
+        val pink = 0xFFFF7FA8.toInt()
+        val lilac = 0xFFB69CFF.toInt()
+        val white = 0xFFFFFBFF.toInt()
+        val muted = 0xFFCBD4EE.toInt()
+        fun rounded(color: Int, radius: Float = 20f, stroke: Int = 0): GradientDrawable =
             GradientDrawable().apply { setColor(color); cornerRadius = radius; if (stroke != 0) setStroke(2, stroke) }
         fun label(value: String, size: Float, color: Int, bold: Boolean = false) =
-            TextView(this).apply { text = value; textSize = size; setTextColor(color); if (bold) setTypeface(null, Typeface.BOLD) }
+            TextView(this).apply {
+                text = value; textSize = size; setTextColor(color)
+                if (bold) setTypeface(null, Typeface.BOLD)
+            }
+        fun pill(textValue: String, color: Int): TextView =
+            label(textValue, 10f, color, true).apply {
+                setPadding(12, 7, 12, 7)
+                background = rounded(0x332D426D, 30f, color)
+            }
+        fun actionButton(caption: String, color: Int, action: () -> Unit): Button =
+            Button(this).apply {
+                text = caption; textSize = 10f; minHeight = 44
+                setTextColor(0xFF101A3A.toInt())
+                background = rounded(color, 18f)
+                setOnClickListener { action() }
+            }
 
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 8, 12, 8)
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF091426.toInt(), 0xFF102B43.toInt(), 0xFF171B38.toInt()))
+                intArrayOf(0xFF101A3A.toInt(), 0xFF173B5A.toInt(), 0xFF38245C.toInt()))
         }
+
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(4, 2, 4, 6)
+            setPadding(5, 5, 5, 10)
         }
         val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titleBlock.addView(label("MATEI AI", 21f, Color.WHITE, true))
-        titleBlock.addView(label("ASISTENT VOCAL • GROQ • WEB", 10f, cyan, true))
+        titleBlock.addView(label("✨ MATEI AI", 25f, white, true))
+        titleBlock.addView(label("ASISTENTUL TĂU. CU CHEF DE VORBĂ. 😎", 9f, cyan, true))
         header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
-        val settingsButton = Button(this).apply {
-            text = "⚙ SETĂRI"
-            textSize = 10f
-            minHeight = 40
-            setPadding(8, 0, 8, 0)
-            setOnClickListener { openMateiSettings() }
-        }
+        val settingsButton = actionButton("⚙ SETĂRI", lilac) { openMateiSettings() }
         header.addView(settingsButton)
-        header.addView(label("● GROQ LA CERERE", 10f, green, true))
-        status = label("Pregătit. Apasă microfonul și vorbește.", 12f, 0xFFB8C9DD.toInt())
-        status.gravity = Gravity.CENTER
-        status.setPadding(8, 8, 8, 8)
-        status.background = rounded(panel, 13f, 0xFF28435F.toInt())
-        debugBox = label(prefs.getString("matei_debug_log", "JURNAL ERORI ȘI ACȚIUNI: nimic de raportat") ?: "JURNAL ERORI ȘI ACȚIUNI: nimic de raportat", 10f, 0xFFFFD078.toInt())
-        debugBox.setPadding(8, 6, 8, 6)
-        debugBox.background = rounded(0xFF1B2636.toInt(), 10f, 0xFF66512C.toInt())
-        debugBox.setTextIsSelectable(true)
-        debugBox.setMovementMethod(android.text.method.ScrollingMovementMethod())
+        header.addView(pill("● ONLINE", mint))
 
-        val settings = LinearLayout(this).apply {
+        status = label("Salut! Sunt aici. Spune-mi ce facem azi! 👋", 13f, white, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(12, 12, 12, 12)
+            background = rounded(0xFF263B67.toInt(), 18f, cyan)
+        }
+
+        debugBox = label(
+            prefs.getString("matei_debug_log", "JURNAL: totul este pregătit ✨") ?: "JURNAL: totul este pregătit ✨",
+            10f, orange
+        ).apply {
+            setPadding(10, 8, 10, 8)
+            background = rounded(0xFF252D50.toInt(), 14f, 0xFF765B43.toInt())
+            setTextIsSelectable(true)
+            setMovementMethod(android.text.method.ScrollingMovementMethod())
+        }
+
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val notificationsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(panel, 15f)
-            setPadding(8, 3, 8, 5)
+            setPadding(12, 10, 12, 10)
+            background = rounded(0xFF26345C.toInt(), 20f, lilac)
         }
-        keyBox = EditText(this).apply {
-            hint = "Cheia Groq API (gsk_...)"
-            setSingleLine(true)
-            textSize = 13f
-            inputType = 129
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xFF8FA7C2.toInt())
-            setText(prefs.getString("groq_key", ""))
-            setPadding(6, 3, 6, 3)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF42617F.toInt())
-        }
-        val keyButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val save = Button(this).apply { text = "SALVEAZĂ CHEIA"; textSize = 11f; minHeight = 38; setOnClickListener {
-            val key = keyBox.text.toString().trim().removePrefix("Bearer ").trim()
-            prefs.edit().putString("groq_key", key).apply()
-            status.text = if (key.isBlank()) "Introdu cheia Groq API." else "Cheia este salvată pe telefon."
-        } }
-        val test = Button(this).apply { text = "TEST INTERNET"; textSize = 11f; minHeight = 38; setOnClickListener { testConnection() } }
-        keyButtons.addView(save, LinearLayout.LayoutParams(0, -2, 1f))
-        keyButtons.addView(test, LinearLayout.LayoutParams(0, -2, 1f))
-        settings.addView(keyBox)
-        settings.addView(keyButtons)
-
-        chatBox = label("Salut! Sunt Matei. Apasă microfonul o singură dată ca să începem. Vorbești, îți răspund cu voce, apoi te ascult din nou.", 15f, 0xFFF2F6FC.toInt())
-        chatBox.setPadding(12, 12, 12, 12)
-        val chatCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(0xFF0D1C2E.toInt(), 17f, 0xFF29435E.toInt())
-            setPadding(4, 4, 4, 4)
-        }
-        val scroll = ScrollView(this).apply { isFillViewport = true; addView(chatBox) }
-        chatCard.addView(scroll, LinearLayout.LayoutParams(-1, -1))
-
-        question = EditText(this).apply {
-            hint = "Sau scrie aici..."
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xFF91A9C3.toInt())
-            setSingleLine(false)
-            minLines = 1
-            maxLines = 2
-            setPadding(12, 7, 12, 7)
-            background = rounded(0xFF172A43.toInt(), 14f, 0xFF365472.toInt())
-        }
-        val send = Button(this).apply {
-            text = "TRIMITE"
-            textSize = 11f
-            minHeight = 44
-            setOnClickListener { sendQuestion() }
-        }
-        val inputRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        inputRow.addView(question, LinearLayout.LayoutParams(0, -2, 1f))
-        inputRow.addView(send, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = 5 })
-
-        listenButton = Button(this).apply {
-            // Buton rotund cu simbol de microfon: o apăsare pornește, următoarea oprește conversația.
-            text = "🎙"
-            textSize = 32f
-            minHeight = 0
-            minWidth = 0
-            isAllCaps = false
-            contentDescription = "Pornește conversația"
-            setTextColor(0xFF06251F.toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(green)
-            }
-            setPadding(0, 0, 0, 0)
-            setOnClickListener { toggleConversation() }
-        }
-
-        root.addView(header)
-        root.addView(status)
-        root.addView(debugBox, LinearLayout.LayoutParams(-1, (72 * resources.displayMetrics.density).toInt()).apply { topMargin = 4 })
+        notificationsCard.addView(label("📬 MESaje ȘI NOTIFICĂRI", 12f, lilac, true))
         val notificationActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val enableNotifications = Button(this).apply {
-            text = "ACTIVEAZĂ NOTIFICĂRILE"
-            textSize = 10f
-            minHeight = 42
-            setOnClickListener {
-                try { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                catch (_: Exception) { status.text = "Deschide Setări Android și caută Acces la notificări." }
-            }
+        val enableNotifications = actionButton("ACTIVEAZĂ NOTIFICĂRILE", cyan) {
+            try { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            catch (_: Exception) { status.text = "Deschide Setări Android și caută Acces la notificări." }
         }
-        val readDeferred = Button(this).apply {
-            text = "CITEȘTE AMÂNATE"
-            textSize = 10f
-            minHeight = 42
-            setOnClickListener { readDeferredNotifications() }
-        }
-        notificationActions.addView(enableNotifications, LinearLayout.LayoutParams(0, -2, 1f))
-        notificationActions.addView(readDeferred, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(notificationActions)
+        val readDeferred = actionButton("CITEȘTE AMÂNATE", orange) { readDeferredNotifications() }
+        notificationActions.addView(enableNotifications, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = 5 })
+        notificationActions.addView(readDeferred, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = 5 })
+        notificationsCard.addView(notificationActions)
+        content.addView(notificationsCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 9 })
 
-        // Panou central pentru permisiunile speciale Android. Fiecare buton
-        // deschide pagina oficială unde utilizatorul acordă sau retrage accesul.
         val accessCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(0xFF172B43.toInt(), 14f, 0xFF365472.toInt())
-            setPadding(8, 5, 8, 5)
+            background = rounded(0xFF26345C.toInt(), 20f, orange)
+            setPadding(12, 10, 12, 10)
         }
-        accessCard.addView(label("ACCESE ȘI PERMISIUNI", 12f, cyan, true))
-        accessCard.addView(label("Activează manual accesul pentru funcțiile Matei.", 10f, 0xFFB8C9DD.toInt()))
-        fun accessButton(caption: String, action: () -> Unit) = Button(this).apply {
-            text = caption
-            textSize = 9f
-            minHeight = 38
-            setPadding(3, 0, 3, 0)
+        accessCard.addView(label("🧩 ACCESE ȘI PERMISIUNI", 12f, orange, true))
+        accessCard.addView(label("Îi dai voie lui Matei să te ajute cu funcțiile telefonului.", 10f, muted).apply { setPadding(0, 3, 0, 7) })
+        fun accessButton(caption: String, color: Int, action: () -> Unit) = Button(this).apply {
+            text = caption; textSize = 9f; minHeight = 40; setPadding(3, 0, 3, 0)
+            setTextColor(white); background = rounded(0xFF35436C.toInt(), 14f, color)
             setOnClickListener {
                 try { action() } catch (_: Exception) {
                     status.text = "Nu am putut deschide setarea. Caută opțiunea în Setări Android."
@@ -281,44 +215,112 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
         val accessRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val accessibilityAccess = accessButton("ACCESIBILITATE MATEI") {
+        accessRow1.addView(accessButton("♿ ACCESIBILITATE", cyan) {
             startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        val notificationAccess = accessButton("ACCES LA NOTIFICĂRI") {
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = 4 })
+        accessRow1.addView(accessButton("🔔 NOTIFICĂRI", pink) {
             startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        }
-        accessRow1.addView(accessibilityAccess, LinearLayout.LayoutParams(0, -2, 1f))
-        accessRow1.addView(notificationAccess, LinearLayout.LayoutParams(0, -2, 1f))
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = 4 })
         val accessRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val usageAccess = accessButton("UTILIZARE APLICAȚII") {
+        accessRow2.addView(accessButton("📱 UTILIZARE APLICAȚII", lilac) {
             startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))
-        }
-        val appPermissions = accessButton("PERMISIUNI TELEFON") {
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = 4 })
+        accessRow2.addView(accessButton("🔐 PERMISIUNI TELEFON", mint) {
             startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 android.net.Uri.parse("package:$packageName")))
-        }
-        accessRow2.addView(usageAccess, LinearLayout.LayoutParams(0, -2, 1f))
-        accessRow2.addView(appPermissions, LinearLayout.LayoutParams(0, -2, 1f))
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = 4 })
         accessCard.addView(accessRow1)
         accessCard.addView(accessRow2)
-        root.addView(accessCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 5 })
+        content.addView(accessCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 9 })
 
-        root.addView(settings, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
-        root.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = 7; bottomMargin = 7 })
-        root.addView(inputRow)
-        stopVoiceButton = Button(this).apply {
-            text = "⏹  OPREȘTE VOCEA"
-            textSize = 13f
-            minHeight = 44
-            setTextColor(Color.WHITE)
-            background = rounded(0xFFB64B5B.toInt(), 22f)
-            setOnClickListener { stopAtenaVoice() }
+        val settings = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(0xFF26345C.toInt(), 20f, cyan)
+            setPadding(12, 8, 12, 10)
         }
-        // Microfon rotund, centrat și complet deasupra barei Android.
-        val micSize = (76 * resources.displayMetrics.density).toInt()
+        settings.addView(label("🔑 CONEXIUNE GROQ", 12f, cyan, true))
+        keyBox = EditText(this).apply {
+            hint = "Cheia Groq API (gsk_...)"
+            setSingleLine(true); textSize = 13f
+            inputType = 129; setTextColor(white); setHintTextColor(muted)
+            setText(prefs.getString("groq_key", ""))
+            setPadding(10, 7, 10, 7)
+            background = rounded(0xFF17264B.toInt(), 13f, 0xFF5475A5.toInt())
+        }
+        val keyButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val save = actionButton("SALVEAZĂ CHEIA", mint) {
+            val key = keyBox.text.toString().trim().removePrefix("Bearer ").trim()
+            prefs.edit().putString("groq_key", key).apply()
+            status.text = if (key.isBlank()) "Introdu cheia Groq API." else "Cheia este salvată pe telefon. ✅"
+        }
+        val test = actionButton("TEST INTERNET 🌐", orange) { testConnection() }
+        keyButtons.addView(save, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = 4 })
+        keyButtons.addView(test, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = 4 })
+        settings.addView(keyBox)
+        settings.addView(keyButtons)
+        content.addView(settings, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 9 })
+
+        chatBox = label("Salut! Sunt Matei! 🤖\n\nApasă microfonul o singură dată ca să începem. Vorbești, îți răspund cu voce, apoi te ascult din nou. Hai să-i dăm drumul! 🚀", 15f, white)
+        chatBox.setPadding(14, 14, 14, 14)
+        val chatCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(0xFF18294D.toInt(), 21f, lilac)
+            setPadding(5, 5, 5, 5)
+        }
+        chatCard.addView(label("💬 DISCUȚIA NOASTRĂ", 11f, lilac, true).apply { setPadding(9, 7, 9, 5) })
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(chatBox)
+        }
+        chatCard.addView(scroll, LinearLayout.LayoutParams(-1, -1))
+        content.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = 8 })
+
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        question = EditText(this).apply {
+            hint = "Scrie-i ceva lui Matei…"
+            textSize = 14f; setTextColor(white); setHintTextColor(muted)
+            setSingleLine(false); minLines = 1; maxLines = 2
+            setPadding(12, 8, 12, 8)
+            background = rounded(0xFF17264B.toInt(), 16f, cyan)
+        }
+        val send = actionButton("TRIMITE ➤", cyan) { sendQuestion() }
+        inputRow.addView(question, LinearLayout.LayoutParams(0, -2, 1f))
+        inputRow.addView(send, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = 6 })
+
+        listenButton = Button(this).apply {
+            text = "🎙️"
+            textSize = 34f; minHeight = 0; minWidth = 0; isAllCaps = false
+            contentDescription = "Pornește conversația"
+            setTextColor(0xFF10243A.toInt())
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(mint, cyan, lilac)).apply {
+                shape = GradientDrawable.OVAL
+                setStroke(3, white)
+            }
+            setPadding(0, 0, 0, 0)
+            elevation = 12f
+            setOnClickListener { toggleConversation() }
+        }
+        stopVoiceButton = actionButton("⏹  OPREȘTE VOCEA", pink) { stopAtenaVoice() }.apply {
+            setTextColor(white)
+        }
+
+        root.addView(header)
+        root.addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 7 })
+        root.addView(debugBox, LinearLayout.LayoutParams(-1, (48 * resources.displayMetrics.density).toInt()).apply { bottomMargin = 7 })
+        val bodyScroll = ScrollView(this).apply {
+            isFillViewport = false
+            addView(content)
+        }
+        root.addView(bodyScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(inputRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 7 })
+        val micSize = (72 * resources.displayMetrics.density).toInt()
         root.addView(listenButton, LinearLayout.LayoutParams(micSize, micSize).apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            topMargin = (6 * resources.displayMetrics.density).toInt()
+            topMargin = (5 * resources.displayMetrics.density).toInt()
         })
         root.addView(stopVoiceButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4 })
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
@@ -328,7 +330,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 (12 * density).toInt(),
                 (8 * density).toInt() + bars.top,
                 (12 * density).toInt(),
-                (12 * density).toInt() + bars.bottom
+                (8 * density).toInt() + bars.bottom
             )
             insets
         }
