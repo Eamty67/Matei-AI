@@ -390,19 +390,28 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).also { recognizer ->
                     recognizer.setRecognitionListener(object : RecognitionListener {
                         override fun onReadyForSpeech(params: Bundle?) { status.text = "MATEI TE ASCULTĂ • Vorbește natural" }
-                        override fun onBeginningOfSpeech() { status.text = "TE ASCULT…"}
+                        override fun onBeginningOfSpeech() {
+                            if (!standbyMode) mainHandler.removeCallbacks(standbyRunnable)
+                            status.text = if (standbyMode) "Verific comanda de reactivare…" else "TE ASCULT…"
+                        }
                         override fun onRmsChanged(rmsdB: Float) {}
                         override fun onBufferReceived(buffer: ByteArray?) {}
                         override fun onEndOfSpeech() { status.text = "Am auzit. Pregătesc răspunsul…" }
                         override fun onError(error: Int) {
-                            if (conversationActive && !requestBusy) scheduleListeningRestart(650)
+                            if (conversationActive && !requestBusy) {
+                                if (!standbyMode) resetStandbyTimer()
+                                scheduleListeningRestart(650)
+                            }
                         }
                         override fun onResults(results: Bundle?) {
                             val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
                             if (spoken.isNotBlank() && conversationActive && !requestBusy) {
                                 question.setText(spoken)
                                 sendQuestion()
-                            } else if (conversationActive && !requestBusy) scheduleListeningRestart(350)
+                            } else if (conversationActive && !requestBusy) {
+                                if (!standbyMode) resetStandbyTimer()
+                                scheduleListeningRestart(350)
+                            }
                         }
                         override fun onPartialResults(partialResults: Bundle?) {}
                         override fun onEvent(eventType: Int, params: Bundle?) {}
