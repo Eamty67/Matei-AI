@@ -76,8 +76,13 @@ class AtenaService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STANDBY -> startWakeWordListening()
-            ACTION_ACTIVE -> stopWakeWordListening()
-            ACTION_START_SESSION -> stopWakeWordListening()
+            ACTION_ACTIVE, ACTION_START_SESSION -> stopWakeWordListening()
+            null -> {
+                val prefs = getSharedPreferences("atena_private", MODE_PRIVATE)
+                if (prefs.getBoolean("conversation_active", false) && prefs.getBoolean("standby_mode", false)) {
+                    startWakeWordListening()
+                }
+            }
         }
         return START_STICKY
     }
@@ -115,7 +120,7 @@ class AtenaService : Service() {
                         val normalized = spoken.lowercase(Locale("ro", "RO"))
                             .replace("ă", "a").replace("â", "a").replace("î", "i")
                             .replace("ș", "s").replace("ş", "s").replace("ț", "t").replace("ţ", "t")
-                        if (normalized.contains("atena")) {
+                        if (Regex("(^|\\\\s)atena($|\\\\s)").containsMatchIn(normalized)) {
                             standbyListening = false
                             val command = spoken.replace(Regex("(?i)\\batena\\b[, ]*"), "").trim()
                             getSharedPreferences("atena_private", MODE_PRIVATE).edit()
@@ -139,6 +144,7 @@ class AtenaService : Service() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ro-RO")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
