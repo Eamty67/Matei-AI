@@ -44,6 +44,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var restartPending = false
+    private var standbyMode = false
+    private val standbyRunnable = Runnable {
+        if (conversationActive && !requestBusy && !standbyMode) {
+            restartPending = false
+            try { speechRecognizer?.cancel() } catch (_: Exception) {}
+            status.text = "Matei intră în standby."
+            tts?.speak("Matei a trecut în standby. Aștept comanda vocală pentru reactivare.", TextToSpeech.QUEUE_FLUSH, null, "matei_standby")
+        }
+    }
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var conversationActive = false
@@ -405,11 +414,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         }
                         override fun onResults(results: Bundle?) {
                             val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-                            if (spoken.isNotBlank() && conversationActive && !requestBusy) {
+                            if (standbyMode) {
+                                val wakeText = spoken.lowercase(Locale("ro", "RO"))
+                                if (wakeText.contains("athena") || wakeText.contains("atena")) {
+                                    standbyMode = false
+                                    val command = spoken.replace(Regex("(?i)\\b(athena|atena)\\b[, ]*"), "").trim()
+                                    status.text = "Matei s-a reactivat. Te ascult."
+                                    if (command.isNotBlank()) {
+                                        question.setText(command)
+                                        sendQuestion()
+                                    } else speak("Sunt aici. Te ascult.")
+                                } else if (conversationActive && !requestBusy) scheduleListeningRestart(350)
+                            } else if (spoken.isNotBlank() && conversationActive && !requestBusy) {
+                                mainHandler.removeCallbacks(standbyRunnable)
                                 question.setText(spoken)
                                 sendQuestion()
                             } else if (conversationActive && !requestBusy) {
-                                if (!standbyMode) resetStandbyTimer()
+                                resetStandbyTimer()
                                 scheduleListeningRestart(350)
                             }
                         }
@@ -433,6 +454,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun resetStandbyTimer() {
+        mainHandler.removeCallbacks(standbyRunnable)
+        if (conversationActive && !requestBusy && !standbyMode) mainHandler.postDelayed(standbyRunnable, 30_000L)
+    }
+
     private fun scheduleListeningRestart(delayMs: Long) {
         if (!conversationActive || requestBusy || restartPending) return
         restartPending = true
@@ -445,6 +471,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun toggleConversation() {
         if (conversationActive) {
             conversationActive = false
+            standbyMode = false
             restartPending = false
             mainHandler.removeCallbacksAndMessages(null)
             try { speechRecognizer?.stopListening(); speechRecognizer?.cancel() } catch (_: Exception) {}
@@ -464,6 +491,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         pendingStartAfterPermission = false
         conversationActive = true
+        standbyMode = false
+        resetStandbyTimer()
         listenButton.text = "🎙"
         listenButton.contentDescription = "Oprește conversația"
         listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF7888.toInt()) }
@@ -475,6 +504,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val prompt = question.text.toString().trim()
         val key = apiKey()
         if (prompt.isBlank() || requestBusy) return
+        mainHandler.removeCallbacks(standbyRunnable)
         val normalized = prompt.lowercase(Locale("ro", "RO"))
         if ((normalized.contains("citește") || normalized.contains("citeste")) &&
             (normalized.contains("amânat") || normalized.contains("amanat") || normalized.contains("notific") || normalized.contains("mesajele"))) {
@@ -643,8 +673,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (conversationActive && !requestBusy) {
             try { speechRecognizer?.cancel() } catch (_: Exception) {}
             restartPending = false
-            mainHandler.removeCallbacksAndMessages(null)
+            mainHandler.removeCallbacks(standbyRunnable)
             scheduleListeningRestart(250)
+            resetStandbyTimer()
         }
     }
 
@@ -674,18 +705,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
-                    if (utteranceId == "atena_reply" && conversationActive) runOnUiThread {
+                    if (utteranceId == "matei_standby" && conversationActive) runOnUiThread {
+                        standbyMode = true
+                        status.text = "STANDBY • Spune «Athena» pentru reactivare."
+                        scheduleListeningRestart(250)
+                    } else if (utteranceId == "atena_reply" && conversationActive) runOnUiThread {
+                        resetStandbyTimer()
                         scheduleListeningRestart(350)
                     }
                 }
                 override fun onStop(utteranceId: String?, interrupted: Boolean) {
                     if (utteranceId == "atena_reply" && interrupted && conversationActive) {
-                        runOnUiThread { scheduleListeningRestart(250) }
+                        runOnUiThread { resetStandbyTimer(); scheduleListeningRestart(250) }
                     }
                 }
                 @Deprecated("Deprecated by Android")
                 override fun onError(utteranceId: String?) {
-                    if (conversationActive) runOnUiThread { scheduleListeningRestart(350) }
+                    if (conversationActive) runOnUiThread { resetStandbyTimer(); scheduleListeningRestart(350) }
                 }
             })
         }
@@ -693,6 +729,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         conversationActive = false
+        standbyMode = false
         mainHandler.removeCallbacksAndMessages(null)
         try { speechRecognizer?.destroy() } catch (_: Exception) {}
         speechRecognizer = null
