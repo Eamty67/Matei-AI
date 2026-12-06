@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.ContactsContract
+import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
@@ -454,11 +455,21 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         notificationKeysAfterSpeech = emptySet()
     }
 
+    private fun isNotificationListenerEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty()
+        return enabled.split(':').any { it.contains(packageName, ignoreCase = true) }
+    }
+
+    private fun isMateiAccessibilityEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+        return enabled.split(':').any { it.contains("MateiAccessibilityService", ignoreCase = true) }
+    }
+
     private fun readDeferredNotifications() {
         val raw = getSharedPreferences("atena_notifications", MODE_PRIVATE).getString("pending", "[]") ?: "[]"
         val items = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
         if (items.length() == 0) {
-            val reply = "Nu ai notificări amânate."
+            val reply = if (isNotificationListenerEnabled()) "Nu ai notificări amânate." else "Nu am acces la notificările telefonului. Activează ACCES LA NOTIFICĂRI pentru Matei și apoi mesajele vor putea fi păstrate și citite."
             append("\\nMatei: $reply\\n")
             speak(reply)
             return
@@ -484,7 +495,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val prefs = getSharedPreferences("atena_notifications", MODE_PRIVATE)
         val items = try { JSONArray(prefs.getString("pending", "[]")) } catch (_: Exception) { JSONArray() }
         if (items.length() == 0) {
-            val reply = "Nu am niciun mesaj nou în așteptare."
+            val reply = if (isNotificationListenerEnabled()) "Nu am niciun mesaj nou în așteptare." else "Accesul la notificări este dezactivat. Activează ACCES LA NOTIFICĂRI pentru Matei în setările Android."
             append("\\nMatei: $reply\\n")
             speak(reply)
             return
@@ -778,6 +789,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             prefs.edit().remove("pending_message_confirmation").remove("pending_message_app")
                 .remove("pending_message_package").remove("pending_message_name")
                 .remove("pending_message_number").remove("pending_message_text").apply()
+            return true
+        }
+        if (app == "WhatsApp" && !isMateiAccessibilityEnabled()) {
+            prefs.edit().putBoolean("matei_send_armed", false).apply()
+            logDiagnostic("WHATSAPP: serviciul de accesibilitate Matei nu este activ; trimiterea automată nu poate continua.")
+            speak("Pentru trimiterea WhatsApp fără să atingi telefonul, activează ACCESIBILITATE MATEI în setările Android și repetă comanda. Nu am trimis mesajul.")
             return true
         }
         val digits = number.filter { it.isDigit() }
