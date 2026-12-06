@@ -2,117 +2,193 @@ package ro.atenaai
 
 import android.accessibilityservice.AccessibilityService
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
+/**
+ * Automatizare WhatsApp cu verificări repetate: aplicația poate încărca fereastra
+ * conversației în mai multe etape, deci nu presupunem că editorul există la primul eveniment.
+ */
 class MateiAccessibilityService : AccessibilityService() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var sendAttempts = 0
+    private var sendInProgress = false
+    private var lastAttemptKey = ""
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val prefs = getSharedPreferences("atena_private", MODE_PRIVATE)
-        val pkg = event?.packageName?.toString() ?: return
+        if (!prefs.getBoolean("matei_send_armed", false)) return
 
-        if (prefs.getBoolean("matei_send_armed", false)) {
-            val expectedPackage = prefs.getString("matei_send_package", "") ?: ""
-            val expectedText = prefs.getString("matei_send_text", "")?.trim().orEmpty()
-            val armedAt = prefs.getLong("matei_send_armed_at", 0L)
-            val age = System.currentTimeMillis() - armedAt
+        val expectedPackage = prefs.getString("matei_send_package", "com.whatsapp") ?: "com.whatsapp"
+        val expectedText = prefs.getString("matei_send_text", "")?.trim().orEmpty()
+        if (expectedText.isBlank()) return
 
-            if (age > 60000L) {
-                prefs.edit().putBoolean("matei_send_armed", false)
-                    .putString("matei_send_result", "NU TRIMIS: WhatsApp nu a afișat formularul de mesaj în 60 de secunde.")
-                    .putLong("matei_send_result_at", System.currentTimeMillis()).apply()
-                return
-            }
+        val pkg = event?.packageName?.toString()
+        if (pkg != null && pkg != expectedPackage) return
 
-            if (pkg == expectedPackage && expectedText.isNotBlank()) {
-                val root = rootInActiveWindow ?: return
-                val editor = findMessageEditor(root)
-                if (editor != null) {
-                    val currentText = editor.text?.toString()?.trim().orEmpty()
-                    if (currentText.isBlank()) {
-                        val args = Bundle().apply {
-                            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, expectedText)
-                        }
-                        editor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                        return
-                    }
-                    val normalize: (String) -> String = { it.trim().replace(Regex("\\s+"), " ") }
-                    if (normalize(currentText) != normalize(expectedText)) {
-                        prefs.edit().putBoolean("matei_send_armed", false)
-                            .putString("matei_send_result", "NU TRIMIS: textul din WhatsApp nu corespunde mesajului confirmat. Nu am apăsat Trimite.")
-                            .putLong("matei_send_result_at", System.currentTimeMillis()).apply()
-                        return
-                    }
-                    val labels = setOf("send", "trimite", "send message", "trimite mesajul", "send button")
-                    if (clickSend(root, labels)) {
-                        prefs.edit().putBoolean("matei_send_armed", false)
-                            .putBoolean("matei_send_clicked", true)
-                            .putString("matei_send_result", "Butonul Trimite a fost apăsat în WhatsApp pentru mesajul confirmat. Verificarea livrării nu este disponibilă prin Android.")
-                            .putLong("matei_send_result_at", System.currentTimeMillis()).apply()
-                    }
-                }
-            }
+        val armedAt = prefs.getLong("matei_send_armed_at", 0L)
+        if (System.currentTimeMillis() - armedAt > 60000L) {
+            finish("NU TRIMIS: WhatsApp nu a afișat formularul de mesaj în 60 de secunde.")
+            return
         }
 
-        if (pkg == "com.google.android.youtube" && prefs.getBoolean("matei_youtube_autoplay", false)) {
-            val root = rootInActiveWindow ?: return
-            if (clickFirstVideo(root)) prefs.edit().putBoolean("matei_youtube_autoplay", false).apply()
+        if (!sendInProgress) {
+            sendInProgress = true
+            sendAttempts = 0
+            lastAttemptKey = expectedText
+            handler.post(sendRunnable)
         }
     }
 
-    private fun findMessageEditor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    private val sendRunnable = object : Runnable {
+        override fun run() {
+            val prefs = getSharedPreferences("atena_private", MODE_PRIVATE)
+            if (!prefs.getBoolean("matei_send_armed", false)) {
+                sendInProgress = false
+                return
+            }
+            val expectedPackage = prefs.getString("matei_send_package", "com.whatsapp") ?: "com.whatsapp"
+            val expectedText = prefs.getString("matei_send_text", "")?.trim().orEmpty()
+            if (expectedText.isBlank() || expectedText != lastAttemptKey) {
+                sendInProgress = false
+                return
+            }
+            sendAttempts++
+            val root = rootInActiveWindow
+            if (root == null || root.packageName?.toString() != expectedPackage) {
+                retryOrFail("Aștept fereastra conversației WhatsApp.")
+                return
+            }
+
+            val editor = findMessageEditor(root)
+            if (editor == null) {
+                retryOrFail("Aștept câmpul de mesaj WhatsApp.")
+                return
+            }
+
+            val normalize: (String) -> String = { it.trim().replace(Regex("\\s+"), " ") }
+            val currentText = editor.text?.toString()?.trim().orEmpty()
+            if (normalize(currentText) != normalize(expectedText)) {
+                editor.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                val args = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, expectedText)
+                }
+                val set = editor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                editor.recycle()
+                if (!set) {
+                    retryOrFail("WhatsApp nu a acceptat completarea automată a mesajului.")
+                } else {
+                    handler.postDelayed(this, 500L)
+                }
+                return
+            }
+            editor.recycle()
+
+            // Unele versiuni WhatsApp expun butonul doar după ce textul a fost introdus.
+            val clicked = clickSend(root)
+            if (clicked) {
+                prefs.edit()
+                    .putBoolean("matei_send_armed", false)
+                    .putBoolean("matei_send_clicked", true)
+                    .putString("matei_send_result", "Butonul Trimite a fost apăsat în WhatsApp pentru textul confirmat. Livrarea trebuie verificată în conversație.")
+                    .putLong("matei_send_result_at", System.currentTimeMillis())
+                    .apply()
+                sendInProgress = false
+            } else {
+                retryOrFail("Textul este completat, dar butonul Trimite nu este încă disponibil.")
+            }
+        }
+    }
+
+    private fun retryOrFail(reason: String) {
+        if (sendAttempts >= 35) {
+            finish("NU TRIMIS: $reason Nu am putut identifica în siguranță butonul Trimite.")
+        } else {
+            handler.postDelayed(sendRunnable, 450L)
+        }
+    }
+
+    private fun finish(message: String) {
+        getSharedPreferences("atena_private", MODE_PRIVATE).edit()
+            .putBoolean("matei_send_armed", false)
+            .putString("matei_send_result", message)
+            .putLong("matei_send_result_at", System.currentTimeMillis())
+            .apply()
+        sendInProgress = false
+        handler.removeCallbacks(sendRunnable)
+    }
+
+    private fun findMessageEditor(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        // Preferă identificatorii și indiciile specifice câmpului de compunere,
+        // evitând bara de căutare sau alte câmpuri editabile din ecran.
+        return findEditorRecursive(root, false)
+    }
+
+    private fun findEditorRecursive(node: AccessibilityNodeInfo, fallbackAllowed: Boolean): AccessibilityNodeInfo? {
         val className = node.className?.toString()?.lowercase().orEmpty()
         val viewId = node.viewIdResourceName?.lowercase().orEmpty()
         val hint = node.hintText?.toString()?.lowercase().orEmpty()
-        val isEditor = node.isEditable || className.contains("edittext") ||
-            viewId.contains("entry") || viewId.contains("input") ||
-            hint.contains("message") || hint.contains("mesaj")
-        if (isEditor && node.isEnabled && node.isVisibleToUser) return AccessibilityNodeInfo.obtain(node)
+        val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
+        val specific = viewId.contains("entry") || viewId.contains("message") ||
+            hint.contains("message") || hint.contains("mesaj") ||
+            desc.contains("message") || desc.contains("mesaj")
+        val editable = node.isEditable || className.contains("edittext")
+        if (specific && editable && node.isEnabled && node.isVisibleToUser) {
+            return AccessibilityNodeInfo.obtain(node)
+        }
+
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            val found = findMessageEditor(child)
+            val found = findEditorRecursive(child, fallbackAllowed)
             child.recycle()
             if (found != null) return found
+        }
+        // Fallback numai la un singur editor vizibil, după ce căutarea specifică nu a găsit nimic.
+        if (fallbackAllowed && editable && node.isEnabled && node.isVisibleToUser) {
+            return AccessibilityNodeInfo.obtain(node)
         }
         return null
     }
 
-    private fun clickSend(node: AccessibilityNodeInfo, labels: Set<String>): Boolean {
-        val text = node.text?.toString()?.trim()?.lowercase() ?: ""
-        val desc = node.contentDescription?.toString()?.trim()?.lowercase() ?: ""
-        val id = node.viewIdResourceName?.lowercase() ?: ""
-        val matches = text in labels || desc in labels ||
-            id.contains("send")
-        if (matches && node.isEnabled && node.isClickable) {
-            return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        }
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            val clicked = clickSend(child, labels)
-            child.recycle()
-            if (clicked) return true
-        }
-        return false
+    private fun clickSend(root: AccessibilityNodeInfo): Boolean {
+        val labels = listOf("send", "trimite", "send message", "trimite mesajul")
+        return clickSendRecursive(root, labels)
     }
 
-    private fun clickFirstVideo(node: AccessibilityNodeInfo): Boolean {
-        val id = node.viewIdResourceName?.lowercase() ?: ""
-        val text = node.text?.toString()?.trim().orEmpty()
-        val desc = node.contentDescription?.toString()?.trim().orEmpty()
-        val candidate = id.contains("video_title") || id.contains("video_title_view") ||
-            (text.isNotBlank() && text.length > 8 && node.isClickable && desc.contains("video", true))
-        if (candidate && node.isEnabled) {
+    private fun clickSendRecursive(node: AccessibilityNodeInfo, labels: List<String>): Boolean {
+        val text = node.text?.toString()?.trim()?.lowercase().orEmpty()
+        val desc = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+        val id = node.viewIdResourceName?.lowercase().orEmpty()
+        val labelMatch = labels.any { text == it || desc == it || text.contains(it) || desc.contains(it) }
+        val idMatch = id.endsWith("send") || id.contains("send_button") || id.contains("sendbutton")
+        if ((labelMatch || idMatch) && node.isEnabled) {
             if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
             val parent = node.parent
-            if (parent != null && parent.isClickable && parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            if (parent != null) {
+                val clicked = parent.isEnabled && parent.isClickable &&
+                    parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                parent.recycle()
+                if (clicked) return true
+            }
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            val clicked = clickFirstVideo(child)
+            val clicked = clickSendRecursive(child, labels)
             child.recycle()
             if (clicked) return true
         }
         return false
     }
 
-    override fun onInterrupt() {}
+    override fun onInterrupt() {
+        handler.removeCallbacks(sendRunnable)
+        sendInProgress = false
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
 }
