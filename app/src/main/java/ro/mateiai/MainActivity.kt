@@ -1113,6 +1113,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ro-RO")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                // Încheie dictarea mai repede după ce utilizatorul se oprește din vorbit.
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 750L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 400L)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             }
             speechRecognizer?.startListening(intent)
@@ -1215,7 +1219,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         logDiagnostic("AI: comanda a ajuns la Groq, nu a fost recunoscută ca acțiune locală: $prompt")
         status.text = "Matei caută pe internet și pregătește răspunsul..."
         requestBusy = true
-        speak("Am înțeles. Verific acum și îți răspund.")
+        // Nu mai introduce o replică inutilă înainte de răspunsul real.
         scope.launch {
             try {
                 val answer = withContext(Dispatchers.IO) { callGroq(key, prompt) }
@@ -1246,7 +1250,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             if (sportsQuestion) append(" Pentru întrebări despre fotbal, meciuri sau pariuri, caută obligatoriu pe web informații actuale pentru meciul exact: data și ora locală, competiția, forma recentă, absențe dacă sunt confirmate și cote 1X2 de la surse identificabile. Spune explicit sursa și momentul verificării dacă apar. Separă cota de probabilitatea implicită (100 împărțit la cotă) și explică faptul că probabilitatea implicită include marja casei; nu o numi șansă reală. Dacă poți calcula o estimare proprie, arată că este estimare și baza ei, nu certitudine. Nu garanta câștiguri și nu transforma cota într-o certitudine. Dacă nu găsești cote verificabile, spune că nu ai găsit, nu le aproxima.")
         }
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
-        val recent = history.takeLast(12)
+        val recent = history.takeLast(6)
         recent.forEach { messages.put(it) }
         messages.put(JSONObject().put("role", "user").put("content", prompt))
 
@@ -1260,7 +1264,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 .put("model", selectedModel)
                 .put("messages", messages)
                 .put("temperature", 0.3)
-                .put("max_completion_tokens", if (needsWeb) 1100 else 600)
+                .put("max_completion_tokens", if (needsWeb) 700 else 220)
                 .put("reasoning_effort", "low")
                 .put("stream", false)
             if (needsWeb) {
@@ -1388,7 +1392,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
             // Tonalitate naturală, fără coborârea artificială a vocii.
             tts?.setPitch(1.0f)
-            tts?.setSpeechRate(0.96f)
+            tts?.setSpeechRate(1.05f)
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
