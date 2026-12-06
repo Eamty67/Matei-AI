@@ -13,7 +13,6 @@ import java.util.Locale
 class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.OnInitListener {
     private var speaker: TextToSpeech? = null
     private var ready = false
-    private val seen = LinkedHashSet<String>()
 
     override fun onCreate() {
         super.onCreate()
@@ -58,10 +57,6 @@ class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.On
             } catch (_: Exception) {}
         }
         if (title.isBlank() && body.isBlank()) return
-
-        val identity = "${sbn.packageName}:${sbn.key}"
-        if (!seen.add(identity)) return
-        if (seen.size > 200) seen.remove(seen.first())
 
         // Unele aplicații republică aceeași notificare de mai multe ori.
         // Păstrăm ultima amprentă anunțată și între recreările serviciului.
