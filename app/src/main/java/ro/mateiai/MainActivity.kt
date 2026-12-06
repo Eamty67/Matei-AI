@@ -171,7 +171,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             .addHeader("Authorization", "Bearer $key")
             .addHeader("Content-Type", "application/json")
             .post(body.toString().toRequestBody(jsonType)).build()
-        client.newCall(request).execute().use { response ->
+        return client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IllegalStateException("Groq HTTP ${response.code}: ${raw.take(450)}")
             val obj = JSONObject(raw)
