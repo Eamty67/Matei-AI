@@ -154,8 +154,11 @@ class AtenaService : Service() {
                                 putExtra(EXTRA_SPOKEN, command)
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                             }
+                            // Notificarea full-screen oferă și calea Android permisă pentru trezirea
+                            // interfeței când activitatea este în fundal sau ecranul este stins.
+                            showWakeNotification(wakeIntent)
                             try { startActivity(wakeIntent) } catch (_: Exception) {
-                                showWakeNotification(wakeIntent)
+                                updateNotification("Atena detectată. Deschide notificarea Matei pentru a continua.")
                             }
                             updateNotification("Atena detectată. Matei a fost reactivat.")
                         } else {
