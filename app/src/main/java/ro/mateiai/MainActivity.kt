@@ -1,4 +1,4 @@
-package ro.mateiai
+package ro.atenaai
 
 import android.Manifest
 import android.app.Activity
@@ -51,7 +51,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var pendingStartAfterPermission = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val client = OkHttpClient.Builder().connectTimeout(25, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).build()
-    private val prefs by lazy { getSharedPreferences("matei_private", MODE_PRIVATE) }
+    private val prefs by lazy { getSharedPreferences("atena_private", MODE_PRIVATE) }
     private val model = "openai/gpt-oss-20b"
     private val history = mutableListOf<JSONObject>()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
@@ -61,7 +61,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         // Rezervă zona barelor Android; controalele nu vor mai ajunge sub bara de navigare.
         tts = TextToSpeech(this, this)
         requestRuntimePermissions()
-        try { ContextCompat.startForegroundService(this, Intent(this, MateiService::class.java)) } catch (_: Exception) {}
+        try { ContextCompat.startForegroundService(this, Intent(this, AtenaService::class.java)) } catch (_: Exception) {}
         buildScreen()
     }
 
@@ -131,7 +131,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         settings.addView(keyBox)
         settings.addView(keyButtons)
 
-        chatBox = label("Salut! Sunt Matei. Apasă microfonul o singură dată ca să începem. Vorbești, îți răspund cu voce, apoi te ascult din nou.", 15f, 0xFFF2F6FC.toInt())
+        chatBox = label("Salut! Sunt Atena. Apasă microfonul o singură dată ca să începem. Vorbești, îți răspund cu voce, apoi te ascult din nou.", 15f, 0xFFF2F6FC.toInt())
         chatBox.setPadding(12, 12, 12, 12)
         val chatCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -193,7 +193,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             minHeight = 44
             setTextColor(Color.WHITE)
             background = rounded(0xFFB64B5B.toInt(), 22f)
-            setOnClickListener { stopMateiVoice() }
+            setOnClickListener { stopAtenaVoice() }
         }
         // Microfon rotund, centrat și complet deasupra barei Android.
         val micSize = (76 * resources.displayMetrics.density).toInt()
@@ -311,7 +311,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             pendingStartAfterPermission = true
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 44)
-            status.text = "Aștept permisiunea pentru microfon. După aprobare, Matei pornește automat."
+            status.text = "Aștept permisiunea pentru microfon. După aprobare, Atena pornește automat."
             return
         }
         pendingStartAfterPermission = false
@@ -319,7 +319,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         listenButton.text = "🎙"
         listenButton.contentDescription = "Oprește conversația"
         listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF7888.toInt()) }
-        status.text = "Matei este activ. Vorbește natural."
+        status.text = "Atena este activ. Vorbește natural."
         startDictation()
     }
 
@@ -331,12 +331,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         question.setText("")
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         append("Tu: $prompt\n")
-        status.text = "Matei caută pe internet și pregătește răspunsul..."
+        status.text = "Atena caută pe internet și pregătește răspunsul..."
         requestBusy = true
         scope.launch {
             try {
                 val answer = withContext(Dispatchers.IO) { callGroq(key, prompt) }
-                append("\nMatei: $answer\n\n")
+                append("\nAtena: $answer\n\n")
                 status.text = "Răspuns primit de la Groq • căutare web disponibilă"
                 speak(answer)
                 requestBusy = false
@@ -344,7 +344,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 requestBusy = false
                 status.text = "Eroare conexiune: " + (e.message ?: "necunoscută")
                 val detail = (e.message ?: "eroare necunoscută").replace(Regex("gsk_[A-Za-z0-9_-]+"), "[cheie ascunsă]")
-                append("\nMatei: Nu am putut răspunde. Detalii: $detail\n")
+                append("\nAtena: Nu am putut răspunde. Detalii: $detail\n")
                 if (conversationActive) scheduleListeningRestart(800)
             }
         }
@@ -355,7 +355,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val sportsQuestion = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|astăzi|azi|mâine|live|scor|atletico|real betis)\\b").containsMatchIn(prompt)
         val webQuestion = Regex("(?i)\\b(vreme|meteo|temperatura|temperatură|ploua|ploaie|ninsoare|prognoza|prognoză|azi|astăzi|acum|actual|ultimele|știri|stiri|astăzi|mâine|maine)\\b").containsMatchIn(prompt)
         val systemPrompt = buildString {
-            append("Ești Matei, asistent AI personal. Răspunzi exclusiv în română, natural, direct și strict la întrebarea pusă. Nu schimba subiectul. Nu pretinde că ai căutat pe internet dacă nu ai folosit efectiv browser_search. Nu inventa informații, cote, rezultate, statistici sau surse. Dacă datele lipsesc sau sursele se contrazic, spune clar.")
+            append("Ești Atena, asistent AI personal. Răspunzi exclusiv în română, natural, direct și strict la întrebarea pusă. Nu schimba subiectul. Nu pretinde că ai căutat pe internet dacă nu ai folosit efectiv browser_search. Nu inventa informații, cote, rezultate, statistici sau surse. Dacă datele lipsesc sau sursele se contrazic, spune clar.")
             append(" Pentru răspuns vocal folosește propoziții scurte și clare, fără Markdown, tabele sau URL-uri. Începe cu răspunsul direct.")
             if (webQuestion) append(" Pentru întrebări despre vreme, prognoză, știri sau informații actuale, folosește obligatoriu browser_search. Dacă locația lipsește, întreabă localitatea; nu inventa prognoza.")
             if (sportsQuestion) append(" Pentru întrebări despre fotbal, meciuri sau pariuri, caută obligatoriu pe web informații actuale pentru meciul exact: data și ora locală, competiția, forma recentă, absențe dacă sunt confirmate și cote 1X2 de la surse identificabile. Spune explicit sursa și momentul verificării dacă apar. Separă cota de probabilitatea implicită (100 împărțit la cotă) și explică faptul că probabilitatea implicită include marja casei; nu o numi șansă reală. Dacă poți calcula o estimare proprie, arată că este estimare și baza ei, nu certitudine. Nu garanta câștiguri și nu transforma cota într-o certitudine. Dacă nu găsești cote verificabile, spune că nu ai găsit, nu le aproxima.")
@@ -453,16 +453,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun speak(text: String) {
         if (!ttsReady) { if (conversationActive) scheduleListeningRestart(700); return }
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "matei_reply")
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "atena_reply")
     }
 
     // Oprește numai redarea vocală; conversația și motorul AI rămân active.
-    private fun stopMateiVoice() {
+    private fun stopAtenaVoice() {
         try { tts?.stop() } catch (_: Exception) {}
         status.text = if (conversationActive) {
-            "Vocea oprită. Matei te ascultă pentru următoarea întrebare."
+            "Vocea oprită. Atena te ascultă pentru următoarea întrebare."
         } else {
-            "Vocea lui Matei a fost oprită."
+            "Vocea lui Atena a fost oprită."
         }
         if (conversationActive && !requestBusy) {
             try { speechRecognizer?.cancel() } catch (_: Exception) {}
@@ -498,12 +498,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
-                    if (utteranceId == "matei_reply" && conversationActive) runOnUiThread {
+                    if (utteranceId == "atena_reply" && conversationActive) runOnUiThread {
                         scheduleListeningRestart(350)
                     }
                 }
                 override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                    if (utteranceId == "matei_reply" && interrupted && conversationActive) {
+                    if (utteranceId == "atena_reply" && interrupted && conversationActive) {
                         runOnUiThread { scheduleListeningRestart(250) }
                     }
                 }
