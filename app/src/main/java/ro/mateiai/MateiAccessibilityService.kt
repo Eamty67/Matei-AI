@@ -18,6 +18,12 @@ class MateiAccessibilityService : AccessibilityService() {
     private var lastAttemptKey = ""
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Când un mesaj Gmail este deschis pe ecran, păstrăm textul vizibil
+        // pentru comanda vocală „citește-l”. Accesul rămâne limitat la UI-ul afișat.
+        if (event?.packageName?.toString() == "com.google.android.gm") {
+            captureVisibleGmailText()
+        }
+
         val prefs = getSharedPreferences("atena_private", MODE_PRIVATE)
         if (!prefs.getBoolean("matei_send_armed", false)) return
 
@@ -39,6 +45,42 @@ class MateiAccessibilityService : AccessibilityService() {
             sendAttempts = 0
             lastAttemptKey = expectedText
             handler.post(sendRunnable)
+        }
+    }
+
+    private fun captureVisibleGmailText() {
+        val root = try { rootInActiveWindow } catch (_: Exception) { null } ?: return
+        try {
+            if (root.packageName?.toString() != "com.google.android.gm") return
+            val parts = mutableListOf<String>()
+            collectVisibleText(root, parts)
+            val combined = parts.map { it.trim() }
+                .filter { it.length > 1 }
+                .distinct()
+                .joinToString(". ")
+                .take(14000)
+            // Evităm să înlocuim o captură utilă cu un ecran Gmail fără conținut.
+            if (combined.length >= 30) {
+                getSharedPreferences("atena_private", MODE_PRIVATE).edit()
+                    .putString("matei_gmail_visible_text", combined)
+                    .putLong("matei_gmail_visible_at", System.currentTimeMillis())
+                    .apply()
+            }
+        } catch (_: Exception) {
+        } finally {
+            root.recycle()
+        }
+    }
+
+    private fun collectVisibleText(node: AccessibilityNodeInfo, output: MutableList<String>) {
+        if (!node.isVisibleToUser) return
+        val text = node.text?.toString()?.trim().orEmpty()
+        if (text.isNotBlank()) output.add(text)
+        val description = node.contentDescription?.toString()?.trim().orEmpty()
+        if (description.isNotBlank() && description != text) output.add(description)
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            try { collectVisibleText(child, output) } finally { child.recycle() }
         }
     }
 
