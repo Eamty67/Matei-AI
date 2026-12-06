@@ -120,7 +120,7 @@ class AtenaService : Service() {
                         val normalized = spoken.lowercase(Locale("ro", "RO"))
                             .replace("ă", "a").replace("â", "a").replace("î", "i")
                             .replace("ș", "s").replace("ş", "s").replace("ț", "t").replace("ţ", "t")
-                        if (Regex("(^|\\\\s)atena($|\\\\s)").containsMatchIn(normalized)) {
+                        if (Regex("(^|\\s)atena($|\\s)").containsMatchIn(normalized)) {
                             standbyListening = false
                             val command = spoken.replace(Regex("(?i)\\batena\\b[, ]*"), "").trim()
                             getSharedPreferences("atena_private", MODE_PRIVATE).edit()
