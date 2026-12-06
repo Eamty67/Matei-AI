@@ -178,6 +178,7 @@ export default function App() {
     if(!question || mateiBusyRef.current)return;
     if(!groqKey){setMateiStatus('Lipsește cheia Groq. Adaug-o în Setări.');return;}
     mateiBusyRef.current=true;setMateiBusy(true);setMateiStatus('Matei caută și pregătește răspunsul…');
+    setMateiMessages(prev=>[...prev.slice(-18),{role:'user',text:question}]);
     try{ExpoSpeechRecognitionModule.stop();}catch(_){}
     try{
       const systemMessage={role:'system',content:'Ești Matei, asistentul vocal personal al utilizatorului. Vorbești exclusiv în română, natural, direct și relevant pentru întrebarea exactă. Nu schimba subiectul și nu răspunde cu text fără legătură. Pentru analiza unui meci: identifică întâi meciul cerut, verifică online prin browser_search forma recentă, poziția în clasament, ultimele rezultate, absențele disponibile, confruntările directe și cotele reale dacă sunt publicate; apoi oferă o analiză clară, argumentată și o concluzie prudentă. Dacă lipsește numele meciului sau datele nu pot fi verificate, cere o singură clarificare sau spune exact ce nu ai putut verifica; nu inventa. Răspunsurile sunt pentru voce: folosește numai propoziții normale, fără Markdown, fără liste, fără tabele, fără bare verticale, fără cratime decorative, fără marcaje de citare și fără adrese web. Nu rosti simboluri sau formatare. Răspunde întâi la cerere, apoi explică pe scurt.'};
@@ -212,6 +213,7 @@ export default function App() {
       const answer=String(data.output_text||(data.output||[]).filter(item=>item.type==='message'&&item.role==='assistant').flatMap(item=>item.content||[]).filter(part=>part.type==='output_text'&&part.text).map(part=>part.text).join('\\n')||'').trim();
       if(!answer)throw new Error('Groq nu a returnat un răspuns text. Verifică limita API sau modelul disponibil.');
       mateiHistoryRef.current=[...recentHistory,{role:'user',content:question},{role:'assistant',content:answer}].slice(-14);
+      setMateiMessages(prev=>[...prev.slice(-18),{role:'assistant',text:answer}]);
       setMateiStatus('Răspuns primit de la Groq. Îți răspund vocal…');
       const spokenAnswer=answer.replace(/```[\s\S]*?```/g,' ').replace(/https?:\/\/\S+/g,' ').replace(/\[[0-9]+\]/g,' ').replace(/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/gm,' ').replace(/^\s{0,3}#{1,6}\s*/gm,'').replace(/^\s*[-*+]\s+/gm,'').replace(/^\s*\d+[.)]\s+/gm,'').replace(/\|/g,', ').replace(/[>*_`~]/g,'').replace(/\s*[-–—]{2,}\s*/g,' ').replace(/\s{2,}/g,' ').replace(/\s+([,.;:!?])/g,'$1').trim();
       Speech.stop();
@@ -238,6 +240,7 @@ export default function App() {
       }
     }catch(e){
       const message=String(e.message||e);setMateiStatus('Eroare Groq: '+message);
+      setMateiMessages(prev=>[...prev.slice(-18),{role:'assistant',text:'Nu am putut răspunde: '+message}]);
       mateiBusyRef.current=false;setMateiBusy(false);if(mateiActiveRef.current)startMateiRecognition();
     }
   };
@@ -456,13 +459,20 @@ export default function App() {
         <Panel>
           <View style={{alignItems:'center',paddingVertical:8}}>
             <View style={[s.mateiOrb,{backgroundColor:mateiActive?'#125B55':'#17344A',borderColor:mateiActive?C.green:C.cyan}]}><Text style={{fontSize:34}}>🎙️</Text></View>
-            <Text style={{color:mateiActive?C.green:C.muted,fontWeight:'900',marginTop:10}}>{mateiActive?(mateiListening?'ASCULTĂ':'PRINȚESA ESTE ACTIVĂ'):'PRINȚESA ESTE OPRITĂ'}</Text>
-            <Button title={mateiActive?'OPREȘTE PRINȚESA':'ACTIVEAZĂ CONVERSAȚIA VOCALĂ'} onPress={toggleMatei}/>
+            <Text style={{color:mateiActive?C.green:C.muted,fontWeight:'900',marginTop:10}}>{mateiActive?(mateiListening?'ASCULTĂ':'MATEI ESTE ACTIV'):'MATEI ESTE OPRIT'}</Text>
+            <Button title={mateiActive?'OPREȘTE MATEI':'ACTIVEAZĂ CONVERSAȚIA VOCALĂ'} onPress={toggleMatei}/>
             <Text style={[s.muted,{textAlign:'center',marginTop:10}]}>{mateiStatus}</Text>
           </View>
         </Panel>
+        <Panel>
+          <Text style={s.sectionLabel}>CONVERSAȚIE</Text>
+          {mateiMessages.map((message,index)=><View key={'matei-msg-'+index} style={{alignSelf:message.role==='user'?'flex-end':'stretch',maxWidth:'96%',backgroundColor:message.role==='user'?'#17344A':'#14283D',borderColor:C.line,borderWidth:1,borderRadius:12,padding:11,marginBottom:8}}>
+            <Text style={{color:message.role==='user'?C.cyan:C.green,fontWeight:'800',fontSize:11,marginBottom:4}}>{message.role==='user'?'TU':'MATEI'}</Text>
+            <Text style={s.body}>{message.text}</Text>
+          </View>)}
+        </Panel>
         {mateiBusy&&<Text style={s.muted}>Matei pregătește răspunsul…</Text>}
-        <Button title="Oprește vocea Prințesei" kind="secondary" onPress={interruptMateiSpeech}/>
+        <Button title="Oprește vocea lui Matei" kind="secondary" onPress={interruptMateiSpeech}/>
       </>}
       {tab==='tickets'&&<>
         <Heading>Bilete manuale <Button title="Șterge" kind="ghost" small onPress={clearTickets}/></Heading>
