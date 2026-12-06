@@ -1241,7 +1241,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             normalized.contains("treci in asteptare") ||
             normalized.contains("pune te in asteptare") ||
             normalized.contains("intra in modul asteptare") ||
-            normalized.contains("treci in modul asteptare")
+            normalized.contains("treci in modul asteptare") ||
+            normalized.contains("ia o pauza") ||
+            normalized.contains("iau o pauza") ||
+            normalized.contains("fa o pauza") ||
+            normalized.contains("gata pana aici") ||
+            normalized == "pana aici" ||
+            normalized.contains("opreste conversatia")
     }
 
     private fun enterStandbyNow() {
