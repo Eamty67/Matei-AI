@@ -1362,26 +1362,153 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         append("Tu: $prompt\n")
         logDiagnostic("AI: comanda a ajuns la Groq, nu a fost recunoscută ca acțiune locală: $prompt")
-        status.text = "Matei caută pe internet și pregătește răspunsul..."
+        val needsWeb = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|astăzi|azi|mâine|live|scor|vreme|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele|actualitate|actualizat|actual|actuale|actuală|la minut|în timp real|in timp real|în direct|in direct|caută|cauta|verifică|verifica|internet|online|preț|pret|curs valutar|trafic|program|disponibilitate|deschis acum|ultima oră|ultima ora)\\b").containsMatchIn(prompt)
+        status.text = if (needsWeb) "Verific informațiile actuale..." else "Matei pregătește răspunsul..."
         requestBusy = true
-        // Nu mai introduce o replică inutilă înainte de răspunsul real.
+        // Dialogul obișnuit folosește streaming; căutările web păstrează browser_search.
         scope.launch {
             try {
-                val answer = withContext(Dispatchers.IO) { callGroq(key, prompt) }
-                append("\nMatei: $answer\n\n")
-                status.text = "Răspuns primit de la Groq • căutare web disponibilă"
-                speakQueued(answer)
+                val answer = if (needsWeb) {
+                    withContext(Dispatchers.IO) { callGroq(key, prompt) }.also { speakQueued(it) }
+                } else {
+                    withContext(Dispatchers.IO) {
+                        callGroqStreaming(key, prompt) { chunk, index, isFinal ->
+                            runOnUiThread { speakStreamChunk(chunk, index, isFinal) }
+                        }
+                    }
+                }
+                append("\\nMatei: $answer\\n\\n")
+                status.text = if (needsWeb) "Răspuns verificat • căutare web" else "Matei este gata. Poți continua dialogul."
                 requestBusy = false
             } catch (e: Exception) {
                 requestBusy = false
                 status.text = "Eroare conexiune: " + (e.message ?: "necunoscută")
-                logDiagnostic("GROQ/WEB EROARE: ${e.javaClass.simpleName}: ${e.message ?: "fără detalii"}")
+                logDiagnostic("GROQ EROARE: \${e.javaClass.simpleName}: \${e.message ?: "fără detalii"}")
                 val detail = (e.message ?: "eroare necunoscută").replace(Regex("gsk_[A-Za-z0-9_-]+"), "[cheie ascunsă]")
-                append("\nMatei: Nu am putut răspunde. Detalii: $detail\n")
+                append("\\nMatei: Nu am putut răspunde. Detalii: $detail\\n")
                 speakQueued("Nu am reușit să obțin răspunsul. Verifică mesajul de eroare afișat.")
                 if (conversationActive) scheduleListeningRestart(800)
             }
         }
+    }
+
+    // Streaming pentru dialogul obișnuit: TTS începe înainte să sosească tot răspunsul.
+    private fun callGroqStreaming(
+        key: String,
+        prompt: String,
+        onChunk: (String, Int, Boolean) -> Unit
+    ): String {
+        val messages = JSONArray()
+        val systemPrompt = "Ești Matei, asistent vocal personal în limba română. Vorbește natural, ca într-un dialog cu Alexa sau Siri. Răspunde direct, scurt și clar, de regulă în 1-3 propoziții. Nu repeta întrebarea și nu folosi introduceri inutile. Pune o singură întrebare de clarificare doar când este necesar. Ține cont de mesajele anterioare și continuă conversația firesc. Nu inventa informații actuale; pentru acestea se folosește căutarea web."
+        messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
+        synchronized(history) {
+            history.takeLast(6).forEach { messages.put(it) }
+        }
+        messages.put(JSONObject().put("role", "user").put("content", prompt))
+
+        val models = listOf(model, "openai/gpt-oss-120b")
+        var lastError = "Groq nu a returnat un răspuns."
+        for ((modelIndex, selectedModel) in models.withIndex()) {
+            val body = JSONObject()
+                .put("model", selectedModel)
+                .put("messages", messages)
+                .put("temperature", 0.3)
+                .put("max_completion_tokens", 180)
+                .put("reasoning_effort", "low")
+                .put("stream", true)
+            val request = Request.Builder()
+                .url("https://api.groq.com/openai/v1/chat/completions")
+                .addHeader("Authorization", "Bearer $key")
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Accept", "text/event-stream")
+                .post(body.toString().toRequestBody(jsonType))
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val raw = response.body?.string().orEmpty()
+                    val detail = try {
+                        JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty()
+                    } catch (_: Exception) { "" }
+                    lastError = "Groq HTTP \${response.code}: \${if (detail.isNotBlank()) detail else raw.take(300)}"
+                    val retryable = response.code == 429 || response.code in 500..599
+                    if (retryable && modelIndex < models.lastIndex) {
+                        runOnUiThread { status.text = "Reîncerc prin modelul alternativ..." }
+                        return@use
+                    }
+                    throw IllegalStateException(lastError)
+                }
+
+                val source = response.body?.source() ?: throw IllegalStateException("Fluxul Groq este gol.")
+                val fullAnswer = StringBuilder()
+                val pending = StringBuilder()
+                var heldChunk: String? = null
+                var chunkIndex = 0
+
+                fun holdSentence(sentence: String) {
+                    val clean = sentence.trim()
+                    if (clean.isBlank()) return
+                    heldChunk?.let { onChunk(it, chunkIndex++, false) }
+                    heldChunk = clean
+                }
+
+                while (!source.exhausted()) {
+                    val line = source.readUtf8Line() ?: break
+                    if (!line.startsWith("data:")) continue
+                    val payload = line.removePrefix("data:").trim()
+                    if (payload.isBlank() || payload == "[DONE]") continue
+                    val delta = try {
+                        JSONObject(payload).optJSONArray("choices")
+                            ?.optJSONObject(0)?.optJSONObject("delta")
+                            ?.optString("content").orEmpty()
+                    } catch (_: Exception) { "" }
+                    if (delta.isBlank()) continue
+                    fullAnswer.append(delta)
+                    pending.append(delta)
+
+                    while (true) {
+                        val current = pending.toString()
+                        val boundary = Regex("[.!?][\\s\\n]+").find(current)
+                        if (boundary != null) {
+                            val end = boundary.range.first + 1
+                            holdSentence(current.substring(0, end))
+                            pending.delete(0, boundary.range.last + 1)
+                        } else if (pending.length > 180) {
+                            val cut = current.lastIndexOf(' ', 160).takeIf { it > 60 } ?: -1
+                            if (cut < 0) break
+                            holdSentence(current.substring(0, cut))
+                            pending.delete(0, cut + 1)
+                        } else {
+                            break
+                        }
+                    }
+                }
+
+                val remainder = pending.toString().trim()
+                if (remainder.isNotBlank()) {
+                    heldChunk?.let { onChunk(it, chunkIndex++, false) }
+                    heldChunk = remainder
+                }
+                val answer = fullAnswer.toString().trim()
+                if (answer.isBlank()) throw IllegalStateException("Groq a închis fluxul fără răspuns.")
+                onChunk(heldChunk ?: answer, chunkIndex, true)
+
+                synchronized(history) {
+                    history.add(JSONObject().put("role", "user").put("content", prompt))
+                    history.add(JSONObject().put("role", "assistant").put("content", answer))
+                    while (history.size > 14) history.removeAt(0)
+                }
+                return answer
+            }
+        }
+        throw IllegalStateException(lastError)
+    }
+
+    private fun speakStreamChunk(text: String, index: Int, isFinal: Boolean) {
+        if (!ttsReady || text.isBlank()) return
+        val utteranceId = if (isFinal) "matei_reply" else "matei_stream_$index"
+        val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+        tts?.speak(text, queueMode, null, utteranceId)
     }
 
     private fun callGroq(key: String, prompt: String): String {
