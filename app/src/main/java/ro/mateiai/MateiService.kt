@@ -128,7 +128,14 @@ class AtenaService : Service() {
                             try { recognizer?.cancel() } catch (_: Exception) {}
                             try { recognizer?.destroy() } catch (_: Exception) {}
                             recognizer = null
-                            sendBroadcast(Intent(ACTION_WAKEWORD).setPackage(packageName).putExtra(EXTRA_SPOKEN, command))
+                            val wakeIntent = Intent(this@AtenaService, MainActivity::class.java).apply {
+                                action = ACTION_WAKEWORD
+                                putExtra(EXTRA_SPOKEN, command)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                            }
+                            try { startActivity(wakeIntent) } catch (_: Exception) {
+                                updateNotification("Atena detectată. Deschide Matei pentru a continua.")
+                            }
                             updateNotification("Atena detectată. Matei a fost reactivat.")
                         } else {
                             scheduleWakeRestart(350)
