@@ -333,13 +333,17 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val hasYouTube = lower.contains("youtube") || lower.contains("you tube")
         val hasRouteIntent = listOf("cursă", "cursa", "traseu", "rută", "ruta", "navighează", "navigheaza", "du-mă", "du ma", "mergi la", "ajung la").any { lower.contains(it) }
         val hasNavigationApp = lower.contains("waze") || lower.contains("google maps") || lower.contains("maps")
-        val hasMessageIntent = listOf("trimite mesaj", "trimite un mesaj", "scrie mesaj", "expediază mesaj", "expediaza mesaj", "dă mesaj", "da mesaj").any { lower.contains(it) }
+        val hasMessageIntent = (lower.contains("mesaj") && (lower.contains("trimite") || lower.contains("scrie") || lower.contains("expedia"))) ||
+            listOf("trimite pe whatsapp", "trimite pe messenger", "trimite pe facebook", "trimite pe tiktok", "trimite sms").any { lower.contains(it) }
         if (!actionCommand && !hasYouTube && !hasRouteIntent && !hasMessageIntent && !hasNavigationApp) return false
 
         try {
             if (hasMessageIntent) {
                 val message = text.substringAfter(":", "").ifBlank {
-                    text.substringAfter("mesaj", "").replace(Regex("(?i)^\\s*(către|catre|lui|lui|pe whatsapp|pe messenger|pe facebook|pe tiktok|pe sms)?\\s*"), "")
+                    text.replace(Regex("(?i)\\b(lui|către|catre)\\s+.+?\\s+(pe\\s+)?(whatsapp|messenger|facebook|tiktok|sms)\\b"), " ")
+                        .replace(Regex("(?i)\\b(trimite|expediază|expediaza|scrie)\\b"), " ")
+                        .replace(Regex("(?i)\\b(un\\s+)?mesaj(ul)?\\b"), " ")
+                        .replace(Regex("(?i)\\b(pe\\s+)?(whatsapp|messenger|facebook|tiktok|sms)\\b"), " ")
                 }.trim().removeSuffix("te rog").trim()
                 if (message.isBlank()) {
                     speak("Spune-mi și textul mesajului pe care vrei să îl trimit.")
