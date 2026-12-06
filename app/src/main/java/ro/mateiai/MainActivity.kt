@@ -498,12 +498,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun openNavigationChooser(maps: Intent, waze: Intent, forceWaze: Boolean, forceMaps: Boolean) {
+        val wazeApp = Intent(waze).setPackage("com.waze")
+        val mapsApp = Intent(maps).setPackage("com.google.android.apps.maps")
         when {
-            forceWaze -> startActivity(waze)
-            forceMaps -> startActivity(maps.setPackage("com.google.android.apps.maps"))
+            forceWaze -> {
+                if (wazeApp.resolveActivity(packageManager) != null) startActivity(wazeApp)
+                else startActivity(waze)
+            }
+            forceMaps -> {
+                if (mapsApp.resolveActivity(packageManager) != null) startActivity(mapsApp)
+                else startActivity(maps)
+            }
             else -> {
-                val chooser = Intent.createChooser(maps, "Alege aplicația de navigație")
-                chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(waze))
+                val chooser = Intent.createChooser(mapsApp, "Alege aplicația de navigație")
+                chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(wazeApp))
                 startActivity(chooser)
             }
         }
@@ -946,6 +954,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     if (conversationActive) runOnUiThread { resetStandbyTimer(); scheduleListeningRestart(350) }
                 }
             })
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (conversationActive && !requestBusy && tts?.isSpeaking != true) {
+            restartPending = false
+            scheduleListeningRestart(500)
         }
     }
 
