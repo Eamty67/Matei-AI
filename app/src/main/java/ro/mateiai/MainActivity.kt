@@ -65,6 +65,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var conversationActive = false
     private var requestBusy = false
     private var pendingStartAfterPermission = false
+    private var pendingRouteDestination: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val client = OkHttpClient.Builder().connectTimeout(25, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).build()
     private val prefs by lazy { getSharedPreferences("atena_private", MODE_PRIVATE) }
@@ -393,6 +394,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val hasLocation = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!hasLocation) {
+            pendingRouteDestination = destination
             status.text = "Aștept permisiunea pentru locație."
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 45)
             speak("Am nevoie de permisiunea de localizare pentru a calcula plecarea de unde ești.")
@@ -483,6 +485,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return@suspendCancellableCoroutine
         }
         var finished = false
+        lateinit var timeout: Runnable
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
                 if (!finished && continuation.isActive) {
@@ -493,7 +496,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
             }
         }
-        val timeout = Runnable {
+        timeout = Runnable {
             if (!finished && continuation.isActive) {
                 finished = true
                 try { manager.removeUpdates(listener) } catch (_: Exception) {}
@@ -518,6 +521,17 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 45) {
+            val destination = pendingRouteDestination
+            pendingRouteDestination = null
+            val locationGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (locationGranted && !destination.isNullOrBlank()) {
+                startRouteFromCurrentLocation(destination, false, false)
+            } else if (!locationGranted) {
+                speak("Permisiunea de localizare nu a fost acordată. Activeaz-o din setările telefonului.")
+            }
+        }
         if (requestCode == 44 && pendingStartAfterPermission) {
             pendingStartAfterPermission = false
             val audioGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
