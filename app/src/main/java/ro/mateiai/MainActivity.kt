@@ -408,6 +408,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             ?: Regex("(?i)(?:whatsapp|messenger|facebook|tiktok|sms)\\s+(?:către|catre|lui)\\s+(.+?)(?=:|$)").find(raw)?.groupValues?.getOrNull(1)?.trim()
         val message = raw.substringAfter(":", "").trim()
             .replace(Regex("(?i)^(?:pe\\s+)?(?:whatsapp|messenger|facebook|tiktok|sms)\\s*:\\s*"), "")
+            .replace(Regex("(?i)^(?:către|catre|lui)\\s+.+?:\\s*"), "")
             .trim()
         if (recipient.isNullOrBlank() || message.isBlank()) {
             logDiagnostic("MESAJ: nu am putut separa destinatarul și textul. Comandă: $raw")
@@ -567,7 +568,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return
         }
         try {
-            val intent = Intent(Intent.ACTION_CALL, android.net.Uri.fromParts("tel", number, null))
+            val dialNumber = number.filter { it.isDigit() || it == '+' }
+            val intent = Intent(Intent.ACTION_CALL, android.net.Uri.fromParts("tel", dialNumber, null))
             startActivity(intent)
             logDiagnostic("APEL: Android a acceptat deschiderea apelului către $name ($number).")
             status.text = "Apel în curs către $name."
