@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "Matei AI",
+    "slug": "matei-ai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "android": {
+      "package": "ro.eamty67.mateiai",
+      "versionCode": 1
+    },
+    "plugins": [
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Matei AI are nevoie de microfon pentru conversația vocală.",
+          "speechRecognitionPermission": "Matei AI folosește recunoașterea vocală pentru a înțelege întrebările tale.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ]
+    ]
+  }
+}
