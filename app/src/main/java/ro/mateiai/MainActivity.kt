@@ -20,6 +20,9 @@ import android.os.CancellationSignal
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.MediaRecorder
+import android.app.AlertDialog
+import java.io.File
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
@@ -121,7 +124,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         titleBlock.addView(label("MATEI AI", 21f, Color.WHITE, true))
         titleBlock.addView(label("ASISTENT VOCAL • GROQ • WEB", 10f, cyan, true))
         header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(label("● GROQ LA CERERE", 11f, green, true))
+        val settingsButton = Button(this).apply {
+            text = "⚙ SETĂRI"
+            textSize = 10f
+            minHeight = 40
+            setPadding(8, 0, 8, 0)
+            setOnClickListener { openMateiSettings() }
+        }
+        header.addView(settingsButton)
+        header.addView(label("● GROQ LA CERERE", 10f, green, true))
         status = label("Pregătit. Apasă microfonul și vorbește.", 12f, 0xFFB8C9DD.toInt())
         status.gravity = Gravity.CENTER
         status.setPadding(8, 8, 8, 8)
@@ -311,6 +322,121 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
+    }
+
+    private var voiceRecorder: MediaRecorder? = null
+    private var voiceEnrollmentDialog: AlertDialog? = null
+    private var voiceSampleIndex = 0
+    private val voiceEnrollmentPhrases = listOf(
+        "Matei, recunoaște vocea mea și ascultă numai comenzile mele.",
+        "Eu sunt proprietarul acestui telefon și autorizez comenzile vocale.",
+        "Matei AI, aceasta este vocea mea pentru confirmarea identității."
+    )
+
+    private fun openMateiSettings() {
+        val options = arrayOf("Înregistrare voce – 3 fraze", "Cheia Groq și test internet", "Permisiuni și acces Android")
+        AlertDialog.Builder(this)
+            .setTitle("SETĂRI MATEI AI")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> startVoiceEnrollment()
+                    1 -> {
+                        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 8) }
+                        panel.addView(keyBox)
+                        AlertDialog.Builder(this).setTitle("GROQ").setView(panel)
+                            .setPositiveButton("SALVEAZĂ") { _, _ ->
+                                val key = keyBox.text.toString().trim().removePrefix("Bearer ").trim()
+                                prefs.edit().putString("groq_key", key).apply()
+                                status.text = if (key.isBlank()) "Introdu cheia Groq API." else "Cheia Groq a fost salvată."
+                            }.setNeutralButton("TEST INTERNET") { _, _ -> testConnection() }.setNegativeButton("ÎNCHIDE", null).show()
+                    }
+                    2 -> startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:$packageName")))
+                }
+            }.setNegativeButton("ÎNCHIDE", null).show()
+    }
+
+    // Înregistrează trei mostre audio distincte. Mostrele sunt salvate privat pe telefon.
+    // Acestea constituie înrolarea audio; nu sunt prezentate ca verificare biometrică
+    // până când nu este integrat un motor real de speaker-embedding/comparare.
+    private fun startVoiceEnrollment() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 45)
+            status.text = "Acordă permisiunea microfonului și apasă din nou SETĂRI → Înregistrare voce."
+            return
+        }
+        voiceSampleIndex = 0
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 12, 24, 8) }
+        val instruction = TextView(this).apply { textSize = 16f; setPadding(0, 8, 0, 12) }
+        val progress = TextView(this).apply { textSize = 13f }
+        val record = Button(this).apply { text = "ÎNREGISTREAZĂ FRAZA" }
+        content.addView(instruction)
+        content.addView(progress)
+        content.addView(record)
+        val dialog = AlertDialog.Builder(this).setTitle("ÎNROLARE VOCE – 3 MOSTRE")
+            .setView(content).setNegativeButton("ANULEAZĂ", null).create()
+        voiceEnrollmentDialog = dialog
+        fun updatePrompt() {
+            instruction.text = "Citește cu voce normală, clar și fără grabă:\\n\\n„${voiceEnrollmentPhrases[voiceSampleIndex]}”"
+            progress.text = "Mostra ${voiceSampleIndex + 1} din 3"
+            record.text = "ÎNREGISTREAZĂ FRAZA ${voiceSampleIndex + 1}"
+            record.isEnabled = true
+        }
+        record.setOnClickListener {
+            record.isEnabled = false
+            val dir = File(filesDir, "voice_profile").apply { mkdirs() }
+            val output = File(dir, "sample_${voiceSampleIndex + 1}.m4a")
+            try {
+                @Suppress("DEPRECATION")
+                val recorder = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
+                voiceRecorder = recorder
+                recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+                recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                recorder.setAudioSamplingRate(16000)
+                recorder.setAudioEncodingBitRate(64000)
+                recorder.setOutputFile(output.absolutePath)
+                recorder.prepare()
+                recorder.start()
+                progress.text = "Înregistrez... continuă să citești fraza."
+                mainHandler.postDelayed({
+                    try {
+                        voiceRecorder?.stop()
+                        voiceRecorder?.release()
+                        voiceRecorder = null
+                        prefs.edit().putString("voice_sample_${voiceSampleIndex + 1}", output.absolutePath).apply()
+                        voiceSampleIndex++
+                        if (voiceSampleIndex < voiceEnrollmentPhrases.size) updatePrompt()
+                        else {
+                            prefs.edit().putBoolean("voice_enrollment_recorded", true).apply()
+                            instruction.text = "Cele trei mostre audio au fost salvate pe telefon."
+                            progress.text = "ATENȚIE: înregistrările sunt salvate, dar verificarea biometrică a vorbitorului nu este încă activă."
+                            record.text = "ÎNCHIDE"
+                            record.isEnabled = true
+                            record.setOnClickListener { dialog.dismiss() }
+                            status.text = "Profilul audio a fost înregistrat: 3 mostre. Identitatea vocală nu este încă verificată automat."
+                        }
+                    } catch (e: Exception) {
+                        try { voiceRecorder?.release() } catch (_: Exception) {}
+                        voiceRecorder = null
+                        progress.text = "Înregistrarea a eșuat: ${e.message ?: "eroare microfon"}"
+                        record.isEnabled = true
+                    }
+                }, 5000)
+            } catch (e: Exception) {
+                try { voiceRecorder?.release() } catch (_: Exception) {}
+                voiceRecorder = null
+                progress.text = "Nu pot porni microfonul: ${e.message ?: "eroare"}"
+                record.isEnabled = true
+            }
+        }
+        updatePrompt()
+        dialog.setOnDismissListener {
+            try { voiceRecorder?.stop() } catch (_: Exception) {}
+            try { voiceRecorder?.release() } catch (_: Exception) {}
+            voiceRecorder = null
+        }
+        dialog.show()
     }
 
     private var notificationKeysAfterSpeech: Set<String> = emptySet()
