@@ -920,6 +920,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 status.text = "Eroare conexiune: " + (e.message ?: "necunoscută")
                 val detail = (e.message ?: "eroare necunoscută").replace(Regex("gsk_[A-Za-z0-9_-]+"), "[cheie ascunsă]")
                 append("\nMatei: Nu am putut răspunde. Detalii: $detail\n")
+                speakQueued("Nu am reușit să obțin răspunsul. Verifică mesajul de eroare afișat.")
                 if (conversationActive) scheduleListeningRestart(800)
             }
         }
