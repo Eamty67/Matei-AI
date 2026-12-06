@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="matei_accessibility_description">Permite lui Matei, numai după activarea manuală de către tine, să observe interfața aplicațiilor pentru a ajuta la executarea comenzilor. Nu trimite mesaje fără confirmarea ta.</string>
+</resources>
