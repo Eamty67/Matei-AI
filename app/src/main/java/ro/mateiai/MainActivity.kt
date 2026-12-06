@@ -263,6 +263,99 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         speak(reply)
     }
 
+    private fun readLatestPendingNotification() {
+        val prefs = getSharedPreferences("atena_notifications", MODE_PRIVATE)
+        val items = try { JSONArray(prefs.getString("pending", "[]")) } catch (_: Exception) { JSONArray() }
+        if (items.length() == 0) {
+            val reply = "Nu am niciun mesaj nou în așteptare."
+            append("\\nAtena: $reply\\n")
+            speak(reply)
+            return
+        }
+        val item = items.optJSONObject(items.length() - 1)
+        if (item == null) { speak("Nu pot identifica mesajul."); return }
+        val app = item.optString("app", "aplicație")
+        val sender = item.optString("title", "expeditor necunoscut")
+        val body = item.optString("text", "")
+        val reply = if (body.isBlank() || body == sender) {
+            "Notificare de la $sender în $app. Aplicația nu a furnizat conținutul mesajului în notificare."
+        } else {
+            "Mesaj de la $sender în $app. $body"
+        }
+        val updated = JSONArray()
+        for (i in 0 until items.length() - 1) items.optJSONObject(i)?.let { updated.put(it) }
+        prefs.edit().putString("pending", updated.toString()).apply()
+        append("\\nAtena: $reply\\n")
+        speak(reply)
+    }
+
+    private fun handleAppCommand(prompt: String): Boolean {
+        val text = prompt.trim()
+        val lower = text.lowercase(Locale("ro", "RO"))
+        if (!(lower.startsWith("deschide") || lower.startsWith("pornește") ||
+              lower.startsWith("porneste") || lower.startsWith("caută") || lower.startsWith("cauta") ||
+              lower.startsWith("du-mă") || lower.startsWith("du ma"))) return false
+
+        try {
+            val destination = text.substringAfter(" către ", "").ifBlank {
+                text.substringAfter(" la ", "").takeIf { lower.contains("waze") || lower.contains("maps") }.orEmpty()
+            }.trim()
+            if (lower.contains("waze")) {
+                val uri = if (destination.isNotBlank())
+                    android.net.Uri.parse("https://waze.com/ul?q=" + java.net.URLEncoder.encode(destination, "UTF-8") + "&navigate=yes")
+                else android.net.Uri.parse("https://waze.com/")
+                startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                status.text = "Am deschis Waze" + if (destination.isNotBlank()) " pentru $destination." else "."
+                return true
+            }
+            if (lower.contains("google maps") || lower.contains("maps") || lower.contains("hartă") || lower.contains("harta")) {
+                val uri = if (destination.isNotBlank())
+                    android.net.Uri.parse("google.navigation:q=" + java.net.URLEncoder.encode(destination, "UTF-8"))
+                else android.net.Uri.parse("geo:0,0?q=")
+                val intent = Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.apps.maps")
+                startActivity(intent)
+                status.text = "Am deschis Google Maps" + if (destination.isNotBlank()) " către $destination." else "."
+                return true
+            }
+            if (lower.contains("youtube")) {
+                val query = text.substringAfter("youtube", "").replace(Regex("(?i)^\\s*(caută|cauta|deschide)?\\s*"), "").trim()
+                val uri = if (query.isNotBlank())
+                    android.net.Uri.parse("https://www.youtube.com/results?search_query=" + java.net.URLEncoder.encode(query, "UTF-8"))
+                else android.net.Uri.parse("https://www.youtube.com/")
+                startActivity(Intent(Intent.ACTION_VIEW, uri))
+                status.text = "Am deschis YouTube" + if (query.isNotBlank()) " și am căutat $query." else "."
+                return true
+            }
+            if (lower.contains("fișier") || lower.contains("fisier") || lower.contains("document") || lower.contains("pdf")) {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                startActivity(Intent.createChooser(intent, "Alege fișierul pentru Matei"))
+                status.text = "Alege fișierul pe care vrei să-l deschid."
+                return true
+            }
+            val appName = text.replace(Regex("(?i)^(deschide|pornește|porneste)\\s+"), "").trim()
+            val launchIntent = packageManager.getInstalledApplications(0)
+                .firstOrNull { info ->
+                    packageManager.getApplicationLabel(info).toString().equals(appName, true) ||
+                    packageManager.getApplicationLabel(info).toString().contains(appName, true)
+                }?.let { packageManager.getLaunchIntentForPackage(it.packageName) }
+            if (launchIntent != null) {
+                startActivity(launchIntent)
+                status.text = "Am deschis $appName."
+            } else {
+                status.text = "Nu am găsit aplicația $appName instalată."
+                speak("Nu am găsit aplicația $appName instalată.")
+            }
+            return true
+        } catch (e: Exception) {
+            status.text = "Nu am putut deschide aplicația: ${e.message ?: "eroare"}"
+            speak("Nu am putut deschide aplicația solicitată.")
+            return true
+        }
+    }
+
     private fun apiKey(): String = keyBox.text.toString().trim().removePrefix("Bearer ").trim()
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -374,17 +467,31 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val key = apiKey()
         if (prompt.isBlank() || requestBusy) return
         val normalized = prompt.lowercase(Locale("ro", "RO"))
-        if (normalized.contains("citește") && (normalized.contains("amânat") || normalized.contains("notific") || normalized.contains("mesajele"))) {
+        if ((normalized.contains("citește") || normalized.contains("citeste")) &&
+            (normalized.contains("amânat") || normalized.contains("amanat") || normalized.contains("notific") || normalized.contains("mesajele"))) {
             question.setText("")
             append("Tu: $prompt\\n")
             readDeferredNotifications()
             return
         }
-        if (normalized.contains("mai târziu") || normalized.contains("mai tarziu")) {
+        if ((normalized.contains("citește acum") || normalized.contains("citeste acum") ||
+             normalized.contains("da, citește") || normalized.contains("da citeste")) &&
+            !normalized.contains("amânat") && !normalized.contains("amanat")) {
             question.setText("")
-            val reply = "Bine. Am păstrat notificările pentru mai târziu. Spune-mi «Atena, citește notificările amânate» când dorești."
+            append("Tu: $prompt\\n")
+            readLatestPendingNotification()
+            return
+        }
+        if (normalized.contains("mai târziu") || normalized.contains("mai tarziu") || normalized.contains("amână") || normalized.contains("amana")) {
+            question.setText("")
+            val reply = "Bine. Nu citesc mesajul acum. L-am păstrat pentru mai târziu."
             append("Tu: $prompt\\n\\nAtena: $reply\\n")
             speak(reply)
+            return
+        }
+        if (handleAppCommand(prompt)) {
+            question.setText("")
+            append("Tu: $prompt\\n")
             return
         }
         if (key.isBlank()) { status.text = "Introdu mai întâi cheia Groq API."; return }
