@@ -320,7 +320,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 .put("messages", messages)
                 .put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
                 .put("tool_choice", if (sportsQuestion) "required" else "auto")
-                .put("citation_options", "enabled")
                 .put("temperature", 0.4)
                 .put("max_completion_tokens", 1600)
                 .put("reasoning_effort", "low")
