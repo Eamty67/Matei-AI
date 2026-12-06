@@ -11,7 +11,7 @@ android {
         applicationId = "ro.mateiai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
+        versionCode = providers.gradleProperty("versionCode").getOrElse("4").toInt()
         versionName = "1.2"
     }
     signingConfigs {
@@ -26,6 +26,14 @@ android {
         }
     }
     buildTypes {
+        getByName("debug") {
+            // Use the same private signing key as every future APK when configured.
+            // GitHub Actions refuses to build without this key, preventing random
+            // debug certificates from making updates impossible.
+            if (!System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
