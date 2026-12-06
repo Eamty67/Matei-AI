@@ -129,7 +129,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         debugBox = label(prefs.getString("matei_debug_log", "JURNAL ERORI ȘI ACȚIUNI: nimic de raportat") ?: "JURNAL ERORI ȘI ACȚIUNI: nimic de raportat", 10f, 0xFFFFD078.toInt())
         debugBox.setPadding(8, 6, 8, 6)
         debugBox.background = rounded(0xFF1B2636.toInt(), 10f, 0xFF66512C.toInt())
-        debugBox.isTextSelectable = true
+        debugBox.setTextIsSelectable(true)
         debugBox.setMovementMethod(android.text.method.ScrollingMovementMethod())
 
         val settings = LinearLayout(this).apply {
