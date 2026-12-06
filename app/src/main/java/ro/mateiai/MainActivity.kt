@@ -7,6 +7,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.RecognitionListener
+import android.os.Handler
+import android.os.Looper
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
@@ -31,6 +38,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var question: EditText
     private lateinit var status: TextView
     private lateinit var listenButton: Button
+    private var speechRecognizer: SpeechRecognizer? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var restartPending = false
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var conversationActive = false
@@ -58,70 +68,165 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun buildScreen() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 18, 18, 12); setBackgroundColor(0xFF101827.toInt()) }
-        val title = TextView(this).apply { text = "MATEI AI"; textSize = 25f; setTextColor(-1); gravity = Gravity.CENTER; setPadding(0, 8, 0, 4) }
-        status = TextView(this).apply { text = "Asistent vocal • Română • Groq + căutare web"; textSize = 13f; gravity = Gravity.CENTER; setTextColor(0xFF9FB2D0.toInt()); setPadding(0, 0, 0, 12) }
-        keyBox = EditText(this).apply {
-            hint = "Introdu cheia Groq API (gsk_...)"; setSingleLine(true); inputType = 129
-            setTextColor(-1); setHintTextColor(0xFF9FB2D0.toInt()); setText(prefs.getString("groq_key", "")); setPadding(12, 8, 12, 8)
+        val bg = 0xFF07111F.toInt()
+        val panel = 0xFF122238.toInt()
+        val cyan = 0xFF55D8E8.toInt()
+        val green = 0xFF45D6A0.toInt()
+        fun rounded(color: Int, radius: Float = 22f, stroke: Int = 0): GradientDrawable =
+            GradientDrawable().apply { setColor(color); cornerRadius = radius; if (stroke != 0) setStroke(2, stroke) }
+        fun label(value: String, size: Float, color: Int, bold: Boolean = false) =
+            TextView(this).apply { text = value; textSize = size; setTextColor(color); if (bold) setTypeface(null, Typeface.BOLD) }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 18, 18, 14)
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF091426.toInt(), 0xFF102B43.toInt(), 0xFF171B38.toInt()))
         }
-        val save = Button(this).apply { text = "Salvează cheia pe telefon"; setOnClickListener {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(12, 12, 12, 16)
+        }
+        header.addView(label("MATEI AI", 27f, Color.WHITE, true))
+        header.addView(label("ASISTENT VOCAL • GROQ • INTERNET", 11f, cyan, true))
+        status = label("Pregătit. Apasă PORNEȘTE și vorbește natural.", 13f, 0xFFB8C9DD.toInt())
+        status.gravity = Gravity.CENTER
+        status.setPadding(10, 12, 10, 12)
+        status.background = rounded(panel, 16f, 0xFF28435F.toInt())
+
+        val settings = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = rounded(panel, 18f)
+            setPadding(12, 8, 12, 10)
+        }
+        keyBox = EditText(this).apply {
+            hint = "Cheia Groq API (gsk_...)"; setSingleLine(true); inputType = 129
+            setTextColor(Color.WHITE); setHintTextColor(0xFF8FA7C2.toInt())
+            setText(prefs.getString("groq_key", "")); setPadding(8, 8, 8, 8)
+        }
+        val keyButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val save = Button(this).apply { text = "SALVEAZĂ CHEIA"; setOnClickListener {
             val key = keyBox.text.toString().trim().removePrefix("Bearer ").trim()
             prefs.edit().putString("groq_key", key).apply()
-            status.text = if (key.isBlank()) "Introdu cheia Groq API." else "Cheia Groq este salvată local."
+            status.text = if (key.isBlank()) "Introdu cheia Groq API." else "Cheia Groq este salvată în telefon."
         } }
-        val test = Button(this).apply { text = "Testează Groq + internet"; setOnClickListener { testConnection() } }
-        chatBox = TextView(this).apply { text = "Salut! Sunt Matei. Întreabă-mă orice. Pentru informații actuale caut online."; textSize = 16f; setTextColor(0xFFF2F5FA.toInt()); setPadding(12, 12, 12, 12) }
-        val scroll = ScrollView(this).apply { addView(chatBox) }
-        question = EditText(this).apply { hint = "Scrie aici întrebarea..."; setTextColor(-1); setHintTextColor(0xFF9FB2D0.toInt()) }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val mic = Button(this).apply { text = "🎙"; setOnClickListener { startDictation() } }
-        val send = Button(this).apply { text = "Trimite"; setOnClickListener { sendQuestion() } }
-        row.addView(mic, LinearLayout.LayoutParams(0, -2, 1f)); row.addView(send, LinearLayout.LayoutParams(0, -2, 2f))
-        listenButton = Button(this).apply { text = "PORNEȘTE CONVERSAȚIA VOCALĂ"; setOnClickListener { toggleConversation() } }
-        root.addView(title); root.addView(status); root.addView(keyBox); root.addView(save); root.addView(test)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)); root.addView(question); root.addView(row); root.addView(listenButton)
+        val test = Button(this).apply { text = "TEST INTERNET"; setOnClickListener { testConnection() } }
+        keyButtons.addView(save, LinearLayout.LayoutParams(0, -2, 1f))
+        keyButtons.addView(test, LinearLayout.LayoutParams(0, -2, 1f))
+        settings.addView(keyBox); settings.addView(keyButtons)
+
+        chatBox = label("Salut! Sunt Matei. Apasă PORNEȘTE CONVERSAȚIA și vorbește direct. Nu trebuie să apeși microfonul după fiecare întrebare.", 16f, 0xFFF2F6FC.toInt())
+        chatBox.setPadding(14, 14, 14, 14)
+        val chatCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = rounded(0xFF0D1C2E.toInt(), 20f, 0xFF29435E.toInt())
+            setPadding(5, 5, 5, 5)
+        }
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(chatBox) }
+        chatCard.addView(scroll, LinearLayout.LayoutParams(-1, -1))
+
+        question = EditText(this).apply {
+            hint = "Sau scrie aici..."; setTextColor(Color.WHITE); setHintTextColor(0xFF91A9C3.toInt())
+            setSingleLine(false); minLines = 1; maxLines = 3; setPadding(14, 10, 14, 10)
+            background = rounded(0xFF172A43.toInt(), 16f, 0xFF365472.toInt())
+        }
+        val send = Button(this).apply { text = "TRIMITE"; setOnClickListener { sendQuestion() } }
+        listenButton = Button(this).apply {
+            text = "▶  PORNEȘTE CONVERSAȚIA"
+            textSize = 16f
+            setTextColor(0xFF06251F.toInt())
+            background = rounded(green, 28f)
+            setPadding(10, 15, 10, 15)
+            setOnClickListener { toggleConversation() }
+        }
+
+        root.addView(header)
+        root.addView(status)
+        root.addView(settings)
+        root.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = 12; bottomMargin = 10 })
+        root.addView(question)
+        root.addView(send)
+        root.addView(listenButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
         setContentView(root)
     }
 
     private fun apiKey(): String = keyBox.text.toString().trim().removePrefix("Bearer ").trim()
 
     private fun startDictation() {
-        if (requestBusy) return
+        if (!conversationActive || requestBusy) return
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            status.text = "Recunoașterea vocală română nu este disponibilă pe telefon."
+            return
+        }
         try {
+            if (speechRecognizer == null) {
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).also { recognizer ->
+                    recognizer.setRecognitionListener(object : RecognitionListener {
+                        override fun onReadyForSpeech(params: Bundle?) { status.text = "MATEI TE ASCULTĂ • Vorbește natural" }
+                        override fun onBeginningOfSpeech() { status.text = "TE ASCULT…"}
+                        override fun onRmsChanged(rmsdB: Float) {}
+                        override fun onBufferReceived(buffer: ByteArray?) {}
+                        override fun onEndOfSpeech() { status.text = "Am auzit. Pregătesc răspunsul…" }
+                        override fun onError(error: Int) {
+                            if (conversationActive && !requestBusy) scheduleListeningRestart(650)
+                        }
+                        override fun onResults(results: Bundle?) {
+                            val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                            if (spoken.isNotBlank() && conversationActive && !requestBusy) {
+                                question.setText(spoken)
+                                sendQuestion()
+                            } else if (conversationActive && !requestBusy) scheduleListeningRestart(350)
+                        }
+                        override fun onPartialResults(partialResults: Bundle?) {}
+                        override fun onEvent(eventType: Int, params: Bundle?) {}
+                    })
+                }
+            }
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ro-RO")
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "Matei te ascultă")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ro-RO")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             }
-            @Suppress("DEPRECATION")
-            startActivityForResult(intent, 45)
-        } catch (_: Exception) { status.text = "Dictarea vocală nu este disponibilă pe acest telefon." }
+            speechRecognizer?.startListening(intent)
+        } catch (e: Exception) {
+            status.text = "Nu pot porni ascultarea: ${e.message ?: "eroare microfon"}"
+            if (conversationActive) scheduleListeningRestart(1200)
+        }
+    }
+
+    private fun scheduleListeningRestart(delayMs: Long) {
+        if (!conversationActive || requestBusy || restartPending) return
+        restartPending = true
+        mainHandler.postDelayed({
+            restartPending = false
+            if (conversationActive && !requestBusy) startDictation()
+        }, delayMs)
     }
 
     private fun toggleConversation() {
-        conversationActive = !conversationActive
         if (conversationActive) {
-            listenButton.text = "OPREȘTE CONVERSAȚIA VOCALĂ"
-            status.text = "Matei este activ. Vorbește în română."
-            startDictation()
-        } else {
-            listenButton.text = "PORNEȘTE CONVERSAȚIA VOCALĂ"
+            conversationActive = false
+            restartPending = false
+            mainHandler.removeCallbacksAndMessages(null)
+            try { speechRecognizer?.stopListening(); speechRecognizer?.cancel() } catch (_: Exception) {}
             tts?.stop()
-            status.text = "Conversația vocală a fost oprită."
+            listenButton.text = "▶  PORNEȘTE CONVERSAȚIA"
+            listenButton.background = GradientDrawable().apply { setColor(0xFF45D6A0.toInt()); cornerRadius = 28f }
+            status.text = "Conversația a fost oprită."
+            return
         }
-    }
-
-    @Deprecated("Deprecated by Android")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 45 && resultCode == Activity.RESULT_OK) {
-            val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
-            question.setText(spoken)
-            sendQuestion()
-        } else if (requestCode == 45 && conversationActive && !requestBusy) {
-            scope.launch { delay(500); if (conversationActive) startDictation() }
+        if (apiKey().isBlank()) { status.text = "Introdu și salvează cheia Groq înainte de pornire."; return }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 44)
+            status.text = "Permite microfonul, apoi apasă PORNEȘTE."
+            return
         }
+        conversationActive = true
+        listenButton.text = "■  OPREȘTE CONVERSAȚIA"
+        listenButton.background = GradientDrawable().apply { setColor(0xFFFF7888.toInt()); cornerRadius = 28f }
+        status.text = "Matei este activ. Vorbește natural."
+        startDictation()
     }
 
     private fun sendQuestion() {
@@ -144,7 +249,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 requestBusy = false
                 status.text = "Eroare conexiune: " + (e.message ?: "necunoscută")
                 append("\nMatei: Nu am putut obține răspunsul. Verifică cheia Groq și internetul.\n")
-                if (conversationActive) scope.launch { delay(700); startDictation() }
+                if (conversationActive) scheduleListeningRestart(800)
             }
         }
     }
@@ -243,7 +348,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun speak(text: String) {
-        if (!ttsReady) { if (conversationActive) scope.launch { delay(500); startDictation() }; return }
+        if (!ttsReady) { if (conversationActive) scheduleListeningRestart(700); return }
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "matei_reply")
     }
 
@@ -274,12 +379,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
                     if (utteranceId == "matei_reply" && conversationActive) runOnUiThread {
-                        scope.launch { delay(350); if (conversationActive) startDictation() }
+                        scope.launch { delay(500); if (conversationActive) startDictation() }
                     }
                 }
                 @Deprecated("Deprecated by Android")
                 override fun onError(utteranceId: String?) {
-                    if (conversationActive) runOnUiThread { startDictation() }
+                    if (conversationActive) runOnUiThread { scheduleListeningRestart(700) }
                 }
             })
         }
@@ -287,6 +392,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         conversationActive = false
+        mainHandler.removeCallbacksAndMessages(null)
+        try { speechRecognizer?.destroy() } catch (_: Exception) {}
+        speechRecognizer = null
         scope.cancel()
         tts?.stop()
         tts?.shutdown()
