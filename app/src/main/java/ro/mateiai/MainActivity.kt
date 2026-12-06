@@ -230,10 +230,27 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onInit(statusCode: Int) {
         if (statusCode == TextToSpeech.SUCCESS) {
-            val result = tts?.setLanguage(Locale("ro", "RO"))
-            ttsReady = result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
-            tts?.setPitch(0.88f)
-            tts?.setSpeechRate(1.0f)
+            val voices = tts?.voices.orEmpty().filter { it.locale.language.equals("ro", true) }
+            val maleVoice = voices.firstOrNull { voice ->
+                voice.features.any { feature ->
+                    feature.equals("gender=male", true) ||
+                    feature.equals("male", true) ||
+                    feature.equals("gender_male", true)
+                } || voice.name.contains("male", true) ||
+                    voice.name.contains("mascul", true)
+            }
+            val selectedVoice = maleVoice ?: voices.firstOrNull()
+            if (selectedVoice != null) {
+                tts?.voice = selectedVoice
+                ttsReady = true
+            } else {
+                val result = tts?.setLanguage(Locale("ro", "RO"))
+                ttsReady = result != TextToSpeech.LANG_MISSING_DATA &&
+                    result != TextToSpeech.LANG_NOT_SUPPORTED
+            }
+            // Tonalitate naturală, fără coborârea artificială a vocii.
+            tts?.setPitch(1.0f)
+            tts?.setSpeechRate(0.96f)
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
