@@ -939,20 +939,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         recent.forEach { messages.put(it) }
         messages.put(JSONObject().put("role", "user").put("content", prompt))
 
-        // Browser Search este disponibil pe GPT-OSS 20B și 120B, nu pe Qwen.
-        // Păstrăm căutarea web la ambele încercări și schimbăm modelul doar la limită/indisponibilitate.
+        // Conversația obișnuită nu trebuie să aștepte o căutare web.
+        // Căutarea este activată numai pentru întrebări despre informații actuale sau sport.
+        val needsWeb = sportsQuestion || webQuestion
         val models = listOf(model, "openai/gpt-oss-120b")
         var lastError = "Groq nu a returnat un răspuns."
         for ((index, selectedModel) in models.withIndex()) {
             val body = JSONObject()
                 .put("model", selectedModel)
                 .put("messages", messages)
-                .put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
-                .put("tool_choice", if (sportsQuestion || webQuestion) "required" else "auto")
-                .put("temperature", 0.4)
-                .put("max_completion_tokens", 1600)
+                .put("temperature", 0.3)
+                .put("max_completion_tokens", if (needsWeb) 1100 else 600)
                 .put("reasoning_effort", "low")
                 .put("stream", false)
+            if (needsWeb) {
+                body.put("tools", JSONArray().put(JSONObject().put("type", "browser_search")))
+                body.put("tool_choice", "required")
+            }
             val request = Request.Builder()
                 .url("https://api.groq.com/openai/v1/chat/completions")
                 .addHeader("Authorization", "Bearer $key")
@@ -1081,13 +1084,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         standbyMode = true
                         status.text = "STANDBY • Spune «Matei» pentru reactivare."
                         scheduleListeningRestart(250)
-                    } else if (utteranceId == "atena_reply" && conversationActive) runOnUiThread {
+                    } else if (utteranceId == "matei_reply" && conversationActive) runOnUiThread {
                         resetStandbyTimer()
                         scheduleListeningRestart(350)
                     }
                 }
                 override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                    if (utteranceId == "atena_reply" && interrupted && conversationActive) {
+                    if (utteranceId == "matei_reply" && interrupted && conversationActive) {
                         runOnUiThread { resetStandbyTimer(); scheduleListeningRestart(250) }
                     }
                 }
