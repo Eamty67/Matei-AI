@@ -235,6 +235,15 @@ class AtenaService : Service() {
             ""
         ).trim()
         val targetAction = if (read) ACTION_READ_NOTIFICATION else ACTION_WAKEWORD
+        // Persistăm comanda înainte de a cere Android să aducă ecranul în față.
+        // Dacă lansarea Activity este amânată de politica Android, MainActivity o
+        // recuperează la următoarea revenire în prim-plan, fără să piardă „Atena”.
+        getSharedPreferences("atena_private", MODE_PRIVATE).edit()
+            .putBoolean("standby_mode", false)
+            .putString("pending_wake_action", targetAction)
+            .putString("pending_wake_spoken", command)
+            .putLong("pending_wake_at", System.currentTimeMillis())
+            .apply()
         val wakeIntent = Intent(this@AtenaService, MainActivity::class.java).apply {
             action = targetAction
             putExtra(EXTRA_SPOKEN, command)
@@ -292,6 +301,7 @@ class AtenaService : Service() {
                 .setContentTitle("Matei te-a auzit!")
                 .setContentText("Atinge pentru a continua conversația sau citirea mesajului.")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setCategory(Notification.CATEGORY_CALL)
                 .setContentIntent(pending)
                 .setFullScreenIntent(pending, true)
                 .setAutoCancel(true)
