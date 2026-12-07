@@ -177,7 +177,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleBlock.addView(label("✨ MATEI AI", 25f, white, true))
         titleBlock.addView(label("🤖 PRIETENUL TĂU DIGITAL • GLUME ȘI TREABĂ 🎉", 9f, cyan, true))
-        header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))        val settingsButton = actionButton("⚙ SETĂRI", lilac) { openMateiSettings() }
+        header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
+        val settingsButton = actionButton("⚙ SETĂRI", lilac) { openMateiSettings() }
         header.addView(settingsButton)
         header.addView(pill("● ONLINE", mint))
 
@@ -1087,7 +1088,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 val youtubeIntent = Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.youtube")
                 if (youtubeIntent.resolveActivity(packageManager) != null) startActivity(youtubeIntent)
                 else startActivity(Intent(Intent.ACTION_VIEW, uri))
-                status.text = "Caut pe YouTube: $query"                return true
+                status.text = "Caut pe YouTube: $query"
+                return true
             }
 
             if (hasRouteIntent || (hasNavigationApp && (lower.contains("către") || lower.contains("catre") || lower.contains("spre") || lower.contains(" la ")))) {
@@ -1445,7 +1447,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         mainHandler.removeCallbacks(standbyRunnable)
         restartPending = false
-        standbyMode = true        prefs.edit().putBoolean("standby_mode", true).apply()
+        standbyMode = true
+        prefs.edit().putBoolean("standby_mode", true).apply()
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena»!"
         mainHandler.removeCallbacks(standbyFallbackRunnable)
@@ -1624,7 +1627,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         append("Tu: $prompt\n")
         logDiagnostic("AI: comanda a ajuns la Groq, nu a fost recunoscută ca acțiune locală: $prompt")
-        val needsWeb = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|live|scor|vreme|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele știri|actualitate|la minut|în timp real|in timp real|în direct|in direct|caută|cauta|verifică|verifica|pe internet|pe net|online|pe web|preț|pret|curs valutar|trafic|deschis acum|ultima oră|ultima ora)\\b").containsMatchIn(prompt)        status.text = if (needsWeb) "Verific informațiile actuale..." else "Matei pregătește răspunsul..."
+        val needsWeb = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|live|scor|vreme|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele știri|actualitate|la minut|în timp real|in timp real|în direct|in direct|caută|cauta|verifică|verifica|pe internet|pe net|online|pe web|preț|pret|curs valutar|trafic|deschis acum|ultima oră|ultima ora)\\b").containsMatchIn(prompt)
+        status.text = if (needsWeb) "Verific informațiile actuale..." else "Matei pregătește răspunsul..."
         requestBusy = true
         // Dialogul obișnuit folosește streaming; căutările web păstrează browser_search.
         scope.launch {
@@ -1803,7 +1807,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (text.isBlank()) {
             if (isFinal) tts?.playSilentUtterance(40, TextToSpeech.QUEUE_ADD, "matei_reply")
             return
-        }        val utteranceId = if (isFinal) "matei_reply" else "matei_stream_$index"
+        }
+        val utteranceId = if (isFinal) "matei_reply" else "matei_stream_$index"
         val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
         tts?.speak(text, queueMode, null, utteranceId)
     }
@@ -2128,3 +2133,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         speechRecognizer = null
         scope.cancel()
         tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+}
