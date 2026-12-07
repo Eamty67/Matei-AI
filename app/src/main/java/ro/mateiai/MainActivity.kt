@@ -1476,6 +1476,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val prompt = question.text.toString().trim()
         val key = apiKey()
         if (prompt.isBlank() || requestBusy) return
+        rememberUserInstruction(prompt)
         mainHandler.removeCallbacks(standbyRunnable)
         if (Regex("(?i)\\b(cât e ceasul|cat e ceasul|cât este ceasul|cat este ceasul|ce oră este|ce ora este|ce oră e|ce ora e|cat este ora|spune-mi ora|spune ora|ora exactă|ora exacta)\\b").containsMatchIn(prompt)) {
             val now = java.text.SimpleDateFormat("HH:mm", Locale("ro", "RO")).format(java.util.Date())
@@ -1538,7 +1539,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         append("Tu: $prompt\n")
         logDiagnostic("AI: comanda a ajuns la Groq, nu a fost recunoscută ca acțiune locală: $prompt")
-        val needsWeb = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|live|scor|vreme|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele știri|actualitate|la minut|în timp real|in timp real|în direct|in direct|caută|cauta|verifică|verifica|pe internet|pe net|online|pe web|preț|pret|curs valutar|trafic|deschis acum|ultima oră|ultima ora)\\b").containsMatchIn(prompt)
+        val needsWeb = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|live|scor|vreme|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele știri|actualitate|la minut|în timp real|in timp real|în direct|in direct|caută|cauta|verifică|verifica|pe internet|pe net|online|pe web|preț|pret|curs valutar|trafic|deschis acum|ultima oră|ultima ora|nu știu|nu stiu|nu găsesc|nu gasesc|nu merge|eroare|problemă|problema|cum repar|cum rezolv|rezolvă|rezolva|soluție|solutie|documentație|documentatie|actualizează|actualizeaza|cum funcționează|cum functioneaza|ce înseamnă|ce inseamna|ce este|cine este|care este|de ce|cum pot)\\b").containsMatchIn(prompt)
         status.text = if (needsWeb) "Verific informațiile actuale..." else "Matei pregătește răspunsul..."
         requestBusy = true
         // Dialogul obișnuit folosește streaming; căutările web păstrează browser_search.
@@ -1575,7 +1576,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         onChunk: (String, Int, Boolean) -> Unit
     ): String {
         val messages = JSONArray()
-        val systemPrompt = "Ești Matei, asistent vocal personal în limba română. Vorbește natural, ca într-un dialog cu Alexa sau Siri. Răspunde direct, scurt și clar, de regulă în 1-3 propoziții. Nu repeta întrebarea și nu folosi introduceri inutile. Pune o singură întrebare de clarificare doar când este necesar. Ține cont de mesajele anterioare și continuă conversația firesc. Nu inventa informații actuale; pentru acestea se folosește căutarea web."
+        val systemPrompt = "Ești Matei, asistent vocal personal în limba română. Vorbește natural, ca într-un dialog cu Alexa sau Siri. Răspunde direct, scurt și clar, de regulă în 1-3 propoziții. Nu repeta întrebarea și nu folosi introduceri inutile. Pune o singură întrebare de clarificare doar când este necesar. Ține cont de mesajele anterioare și continuă conversația firesc. Nu inventa informații actuale; pentru acestea se folosește căutarea web. Dacă nu ești sigur de un fapt, dacă utilizatorul semnalează o eroare sau cere o soluție tehnică, cere căutare web în loc să ghicești. Memoria persistentă a utilizatorului: " + learnedMemoryText()
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
         synchronized(history) {
             history.takeLast(20).forEach { messages.put(it) }
@@ -1681,6 +1682,44 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         throw IllegalStateException(lastError)
     }
 
+    // Memorie persistentă separată de istoricul conversației. Păstrăm numai instrucțiuni
+    // și preferințe explicite, nu parole, chei API sau date de autentificare.
+    private fun rememberUserInstruction(message: String) {
+        val normalized = message.lowercase(Locale("ro", "RO"))
+        val explicitMemory = listOf(
+            "de acum", "ține minte", "tine minte", "memorează", "memoreaza",
+            "prefer", "nu mai", "vreau să", "vreau sa", "te rog să", "te rog sa",
+            "întotdeauna", "intotdeauna", "niciodată", "niciodata",
+            "corectarea", "corectează", "corecteaza"
+        ).any { normalized.contains(it) }
+        if (!explicitMemory || message.length !in 8..500) return
+        if (Regex("(?i)(gsk_[A-Za-z0-9_-]+|password|parolă|parola|token|cheie api|cod de acces)").containsMatchIn(message)) return
+        try {
+            val items = JSONArray(prefs.getString("matei_learned_memory", "[]") ?: "[]")
+            val clean = message.trim()
+            for (i in 0 until items.length()) {
+                if (items.optString(i).equals(clean, true)) return
+            }
+            items.put(clean)
+            while (items.length() > 25) items.remove(0)
+            prefs.edit().putString("matei_learned_memory", items.toString()).apply()
+            logDiagnostic("MEMORIE: am salvat o instrucțiune explicită a utilizatorului.")
+        } catch (_: Exception) {
+            prefs.edit().remove("matei_learned_memory").apply()
+        }
+    }
+
+    private fun learnedMemoryText(): String {
+        return try {
+            val items = JSONArray(prefs.getString("matei_learned_memory", "[]") ?: "[]")
+            (0 until items.length()).map { items.optString(it) }
+                .filter { it.isNotBlank() }.takeLast(25).joinToString(" | ")
+                .ifBlank { "Nu există încă preferințe salvate." }.take(3500)
+        } catch (_: Exception) {
+            "Nu există încă preferințe salvate."
+        }
+    }
+
     private fun loadConversationHistory() {
         val saved = prefs.getString("matei_conversation_history", null) ?: return
         try {
@@ -1718,7 +1757,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val systemPrompt = buildString {
             append("Ești Matei, asistent AI personal. Răspunzi exclusiv în română, natural, direct și strict la întrebarea pusă. Nu schimba subiectul. Nu pretinde că ai căutat pe internet dacă nu ai folosit efectiv browser_search. Nu inventa informații, cote, rezultate, statistici sau surse. Dacă datele lipsesc sau sursele se contrazic, spune clar.")
             append(" Pentru răspuns vocal folosește propoziții scurte și clare, fără Markdown, tabele sau URL-uri. Începe cu răspunsul direct.")
-            if (webQuestion) append(" Pentru orice cerere de căutare, verificare sau informație actuală, folosește obligatoriu browser_search înainte de răspuns. Nu spune că nu ai acces la date în timp real dacă instrumentul de căutare a funcționat. Verifică data și ora informațiilor, preferă surse recente și credibile, compară mai multe surse când este important și precizează când a fost verificată informația. Dacă browser_search eșuează, spune clar că verificarea online nu a reușit și nu inventa date. Pentru vreme, trafic și informații dependente de locație, cere localitatea numai dacă nu o poți determina din context.")
+            append(" Memoria persistentă a utilizatorului: " + learnedMemoryText() + ". Aplică aceste preferințe consecvent. Dacă utilizatorul spune că nu găsești răspunsul, că o funcție nu merge, cere diagnostic sau soluție, folosește obligatoriu browser_search pentru documentație și soluții actuale înainte să răspunzi. Nu pretinde că ai reparat telefonul sau codul dacă doar ai identificat o soluție. Pentru erori, oferă pași siguri, verificabili și explică ce nu poți executa direct.")
+            if (webQuestion) append(" Pentru orice cerere de căutare, verificare, întrebare factuală, informație actuală sau depanare, folosește obligatoriu browser_search înainte de răspuns. Nu spune că nu ai acces la date în timp real dacă instrumentul de căutare a funcționat. Verifică data și ora informațiilor, preferă surse recente și credibile, compară mai multe surse când este important și precizează când a fost verificată informația. Dacă browser_search eșuează, spune clar că verificarea online nu a reușit și nu inventa date. Pentru vreme, trafic și informații dependente de locație, cere localitatea numai dacă nu o poți determina din context.")
             if (sportsQuestion) append(" Pentru întrebări despre fotbal, meciuri sau pariuri, caută obligatoriu pe web informații actuale pentru meciul exact: data și ora locală, competiția, forma recentă, absențe dacă sunt confirmate și cote 1X2 de la surse identificabile. Spune explicit sursa și momentul verificării dacă apar. Separă cota de probabilitatea implicită (100 împărțit la cotă) și explică faptul că probabilitatea implicită include marja casei; nu o numi șansă reală. Dacă poți calcula o estimare proprie, arată că este estimare și baza ei, nu certitudine. Nu garanta câștiguri și nu transforma cota într-o certitudine. Dacă nu găsești cote verificabile, spune că nu ai găsit, nu le aproxima.")
         }
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
