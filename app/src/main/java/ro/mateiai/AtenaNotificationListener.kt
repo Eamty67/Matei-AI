@@ -117,8 +117,20 @@ class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.On
         // Citirea notificărilor folosește un TTS separat de vocea principală.
         // Verificăm aceeași setare salvată de butonul DIFUZOR și oprim anunțurile
         // când utilizatorul a dezactivat difuzorul.
-        if (ready && isVoiceOutputEnabled()) {
-            speaker?.speak(prompt, TextToSpeech.QUEUE_FLUSH, null, "matei_notification_${sbn.postTime}")
+        if (!isVoiceOutputEnabled()) {
+            // Difuzorul oprit este o regulă globală: oprim și motorul separat
+            // de notificări, nu doar vocea principală din MainActivity.
+            try { speaker?.stop() } catch (_: Exception) {}
+            return
+        }
+        if (ready) {
+            // Recitim preferința imediat înainte de redare, ca să nu pornim
+            // un anunț care a rămas în coadă după apăsarea butonului MUTE.
+            if (isVoiceOutputEnabled()) {
+                speaker?.speak(prompt, TextToSpeech.QUEUE_FLUSH, null, "matei_notification_${sbn.postTime}")
+            } else {
+                try { speaker?.stop() } catch (_: Exception) {}
+            }
         }
     }
 
