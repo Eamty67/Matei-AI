@@ -1697,14 +1697,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 val source = response.body?.source() ?: throw IllegalStateException("Fluxul Groq este gol.")
                 val fullAnswer = StringBuilder()
                 val pending = StringBuilder()
-                var heldChunk: String? = null
                 var chunkIndex = 0
 
                 fun holdSentence(sentence: String) {
                     val clean = sentence.trim()
                     if (clean.isBlank()) return
-                    heldChunk?.let { onChunk(it, chunkIndex++, false) }
-                    heldChunk = clean
+                    // Trimitem imediat propoziția încheiată către TTS; nu o ținem
+                    // blocată până când modelul generează și următoarea propoziție.
+                    onChunk(clean, chunkIndex++, false)
                 }
 
                 while (!source.exhausted()) {
@@ -1748,13 +1748,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
 
                 val remainder = pending.toString().trim()
-                if (remainder.isNotBlank()) {
-                    heldChunk?.let { onChunk(it, chunkIndex++, false) }
-                    heldChunk = remainder
-                }
                 val answer = fullAnswer.toString().trim()
                 if (answer.isBlank()) throw IllegalStateException("Groq a închis fluxul fără răspuns.")
-                onChunk(heldChunk ?: answer, chunkIndex, true)
+                if (remainder.isNotBlank()) {
+                    onChunk(remainder, chunkIndex, true)
+                } else {
+                    // Marchează finalul cozii TTS fără să repete ultima propoziție.
+                    onChunk("", chunkIndex, true)
+                }
 
                 synchronized(history) {
                     history.add(JSONObject().put("role", "user").put("content", prompt))
@@ -1792,7 +1793,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun speakStreamChunk(text: String, index: Int, isFinal: Boolean) {
-        if (!ttsReady || !voiceOutputEnabled || text.isBlank()) return
+        if (!ttsReady || !voiceOutputEnabled) return
+        if (text.isBlank()) {
+            if (isFinal) tts?.playSilentUtterance(40, TextToSpeech.QUEUE_ADD, "matei_reply")
+            return
+        }
         val utteranceId = if (isFinal) "matei_reply" else "matei_stream_$index"
         val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
         tts?.speak(text, queueMode, null, utteranceId)
