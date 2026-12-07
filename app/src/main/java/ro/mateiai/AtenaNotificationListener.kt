@@ -21,6 +21,7 @@ class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.On
 
     private var speaker: TextToSpeech? = null
     private var ready = false
+    private var pendingPrompt: Pair<String, String>? = null
     private val stopSpeechReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ACTION_STOP_NOTIFICATION_SPEECH) {
@@ -56,6 +57,13 @@ class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.On
         ready = language != TextToSpeech.LANG_MISSING_DATA && language != TextToSpeech.LANG_NOT_SUPPORTED
         speaker?.setPitch(1.0f)
         speaker?.setSpeechRate(0.96f)
+        // Dacă notificarea a sosit înainte ca motorul vocal să fie inițializat,
+        // nu pierdem întrebarea „Citesc acum sau mai târziu?”.
+        val queued = pendingPrompt
+        pendingPrompt = null
+        if (ready && queued != null && isVoiceOutputEnabled()) {
+            speaker?.speak(queued.first, TextToSpeech.QUEUE_FLUSH, null, queued.second)
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -117,20 +125,18 @@ class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.On
         // Citirea notificărilor folosește un TTS separat de vocea principală.
         // Verificăm aceeași setare salvată de butonul DIFUZOR și oprim anunțurile
         // când utilizatorul a dezactivat difuzorul.
+        val utteranceId = "matei_notification_${sbn.postTime}"
         if (!isVoiceOutputEnabled()) {
-            // Difuzorul oprit este o regulă globală: oprim și motorul separat
-            // de notificări, nu doar vocea principală din MainActivity.
+            pendingPrompt = null
             try { speaker?.stop() } catch (_: Exception) {}
             return
         }
-        if (ready) {
-            // Recitim preferința imediat înainte de redare, ca să nu pornim
-            // un anunț care a rămas în coadă după apăsarea butonului MUTE.
-            if (isVoiceOutputEnabled()) {
-                speaker?.speak(prompt, TextToSpeech.QUEUE_FLUSH, null, "matei_notification_${sbn.postTime}")
-            } else {
-                try { speaker?.stop() } catch (_: Exception) {}
-            }
+        if (ready && isVoiceOutputEnabled()) {
+            speaker?.speak(prompt, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        } else {
+            // TTS se inițializează asincron; păstrăm numai cel mai recent anunț,
+            // iar onInit îl redă imediat dacă difuzorul este încă pornit.
+            pendingPrompt = prompt to utteranceId
         }
     }
 
