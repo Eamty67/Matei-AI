@@ -413,6 +413,7 @@ export default function App() {
       refreshControl={<RefreshControl refreshing={refreshing} tintColor={C.cyan} onRefresh={()=>{setRefreshing(true);loadFeed();}}/>}>
       {tab==='home'&&<>
         <Panel style={s.hero}><Tag color={C.green}>CENTRU DE ANALIZĂ</Tag><Text style={s.heroTitle}>Fotbalul, explicat prin date.</Text><Text style={s.muted}>Meciuri reale, cote preluate din surse conectate și informații marcate clar după sursă. Fără cote inventate și fără promisiuni de câștig.</Text></Panel>
+        <Panel><View style={s.row}><Button title={isNightQuiet?'🔇 DIFUZOR OPRIT':'🔊 DIFUZOR PORNIT'} kind={isNightQuiet?'secondary':'primary'} onPress={()=>{const next=speakerOverride===null?!((clockNow.getHours()>=22||clockNow.getHours()<7)):null;setSpeakerOverride(next);if(next===true||(next===null&&(clockNow.getHours()>=22||clockNow.getHours()<7)))Speech.stop();}}/><Button title="OPREȘTE VOCEA" kind="secondary" onPress={interruptAtenaSpeech}/></View><Text style={[s.muted,{textAlign:'center',marginTop:6}]}>{speakerOverride===null?'Program automat: 22:00–07:00. Microfonul și activarea vocală rămân pornite.':speakerOverride?'Silențios manual. Microfonul rămâne pornit.':'Sunet pornit manual. Apasă difuzorul pentru program automat.'}</Text></Panel>
         <View style={s.stats}>
           <Panel style={s.stat}><Text style={s.statValue}>{todays.length}</Text><Text style={s.muted}>Meciuri azi</Text></Panel>
           <Panel style={s.stat}><Text style={s.statValue}>{nextDays.length}</Text><Text style={s.muted}>În următoarele 7 zile</Text></Panel>
