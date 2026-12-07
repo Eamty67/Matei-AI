@@ -523,11 +523,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             "citeste mesajul", "citeste mesajele", "citeste mi mesajul",
             "citeste l te rog acum", "da i drumul", "da i drumul citeste",
             "da drumul", "dai drumul", "da i drumul acum",
-            "ok citeste", "bine citeste", "sigur citeste", "continua"
+            "ok citeste", "bine citeste", "sigur citeste", "continua",
+            "hai citeste", "hai mai citeste", "ascult", "asculta",
+            "zi odata", "zi odata citeste", "spune odata", "spune odata citeste",
+            "da i drumul", "da i drumul acum", "hai da i drumul",
+            "citeste odata", "citeste te rog", "hai", "da"
         ) || n.startsWith("citeste mesaj") || n.startsWith("citesc mesaj") ||
-            n.startsWith("da ") && n.contains("citeste") ||
+            n.startsWith("hai citeste") || n.startsWith("zi odata") ||
+            n.startsWith("spune odata") || n.startsWith("da ") && n.contains("citeste") ||
             n.startsWith("da ") && n.contains("citesc") ||
-            n.contains("da i drumul")
+            n.contains("da i drumul") || n == "ascult" || n == "asculta"
     }
 
     private fun isLatestReadRequest(value: String): Boolean {
@@ -539,6 +544,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val asksMessage = n.contains("mesaj") || n.contains("continut") || n.contains("mail")
         return n == "citeste" || n == "citesc" || n == "acum" ||
             n == "citeste acum" || n == "citesc acum" ||
+            n == "hai citeste" || n == "ascult" || n == "asculta" ||
+            n == "zi odata" || n == "spune odata" || n == "da i drumul" ||
             n == "citeste l" || n == "citeste l acum" || n == "citeste l acum te rog" ||
             (asksRead && (asksEmail || asksMessage || n.contains("l acum") || n.contains("l te rog"))) ||
             n.startsWith("ce scrie in") || n.startsWith("spune mi ce scrie") ||
@@ -1526,9 +1533,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         } catch (_: Exception) { false }
         val normalizedReadChoice = normalizeMessageCommand(prompt)
         val shortReadCommand = isPositiveNotificationReadChoice(prompt) ||
-            normalizedReadChoice == "citeste" || normalizedReadChoice == "citesc" ||
-            normalizedReadChoice == "da citeste" || normalizedReadChoice == "da da citeste" ||
-            normalizedReadChoice == "da i drumul"
+            normalizedReadChoice in setOf(
+                "citeste", "citesc", "da citeste", "da da citeste",
+                "da i drumul", "hai citeste", "ascult", "asculta",
+                "zi odata", "zi odata citeste", "spune odata",
+                "spune odata citeste", "citeste acum", "citesc acum"
+            )
         if ((awaitingReadChoice || hasPendingNotification && shortReadCommand) && shortReadCommand) {
             question.setText("")
             append("Tu: $prompt\\n")
