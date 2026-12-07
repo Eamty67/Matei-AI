@@ -636,6 +636,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun prepareConfirmedMessage(command: String): Boolean {
         val raw = command.trim()
+        // Cerem accesul la agendă ÎNAINTE de a încerca potrivirea numelui.
+        // Păstrăm comanda și o reluăm automat după acordarea permisiunii.
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putString("pending_message_command", raw).apply()
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), 46)
+            speak("Am nevoie de acces la contacte ca să identific destinatarul. Acordă permisiunea o singură dată și continui automat.")
+            return true
+        }
         val low = raw.lowercase(Locale("ro", "RO"))
         val app = when {
             low.contains("whatsapp") -> "WhatsApp"
@@ -695,11 +703,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (recipient.isNullOrBlank() || message.isBlank()) {
             logDiagnostic("MESAJ: nu am putut separa destinatarul și textul. Comandă: $raw")
             speak("Spune aplicația, numele destinatarului și textul mesajului după două puncte. De exemplu: trimite pe WhatsApp către Marina 1: Ajung în zece minute.")
-            return true
-        }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), 46)
-            speak("Am nevoie de permisiunea pentru contacte. Acord-o și repetă comanda.")
             return true
         }
         val matches = mutableListOf<Pair<String, String>>()
@@ -1283,6 +1286,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 speak("Permisiunea de localizare nu a fost acordată. Activeaz-o din setările telefonului.")
             }
         }
+        if (requestCode == 46) {
+            val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+            val pendingCommand = prefs.getString("pending_message_command", null)
+            prefs.edit().remove("pending_message_command").apply()
+            if (granted && !pendingCommand.isNullOrBlank()) {
+                mainHandler.post { prepareConfirmedMessage(pendingCommand) }
+            } else if (!granted) {
+                speak("Permisiunea pentru contacte a fost refuzată. Nu am trimis mesajul. O poți activa din setările Android.")
+            }
+        }
         if (requestCode == 47) {
             val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
             if (granted && prefs.getBoolean("pending_call_confirmation", false)) placeConfirmedCall()
@@ -1504,6 +1517,39 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         startDictation()
     }
 
+    // Învățare locală, fără apel AI suplimentar: reține numai preferințe formulate explicit.
+    // Nu trimite aceste date în afara telefonului decât ca instrucțiuni de conversație către Groq.
+    private fun learnCommunicationStyle(prompt: String) {
+        val raw = prompt.trim()
+        if (raw.length !in 8..240) return
+        val normalized = normalizeMessageCommand(raw)
+        val explicit = listOf(
+            "tine minte", "memoreaza", "de acum inainte", "prefer sa", "prefer ",
+            "imi place sa", "nu imi mai", "nu-mi mai", "vreau sa vorbesti",
+            "vreau sa raspunzi", "raspunde-mi", "cand spun", "cand iti spun"
+        ).any { normalized.contains(it) }
+        if (!explicit) return
+        if (Regex("(?i)\\b(parola|password|api.?key|cheia groq|gsk_)\\b").containsMatchIn(raw)) return
+        val saved = try { JSONArray(prefs.getString("matei_learned_style", "[]")) } catch (_: Exception) { JSONArray() }
+        val duplicate = (0 until saved.length()).any { saved.optString(it).equals(raw, true) }
+        if (!duplicate) saved.put(raw)
+        while (saved.length() > 25) {
+            val trimmed = JSONArray()
+            for (i in 1 until saved.length()) trimmed.put(saved.optString(i))
+            prefs.edit().putString("matei_learned_style", trimmed.toString()).apply()
+            return
+        }
+        prefs.edit().putString("matei_learned_style", saved.toString()).apply()
+    }
+
+    private fun learnedCommunicationStyle(): String {
+        val saved = try { JSONArray(prefs.getString("matei_learned_style", "[]")) } catch (_: Exception) { JSONArray() }
+        val entries = (0 until saved.length()).map { saved.optString(it).trim() }.filter { it.isNotBlank() }.takeLast(15)
+        return if (entries.isEmpty()) "" else
+            "\\nPreferințe învățate din corectările explicite ale utilizatorului (respectă-le consecvent): " +
+                entries.joinToString(" | ") + "."
+    }
+
     private fun sendQuestion() {
         val prompt = question.text.toString().trim()
         val key = apiKey()
@@ -1566,6 +1612,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return
         }
         if (key.isBlank()) { status.text = "Introdu mai întâi cheia Groq API."; return }
+        learnCommunicationStyle(prompt)
         question.setText("")
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         append("Tu: $prompt\n")
@@ -1607,7 +1654,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         onChunk: (String, Int, Boolean) -> Unit
     ): String {
         val messages = JSONArray()
-        val systemPrompt = "Ești Matei, asistent vocal personal în limba română. Vorbește natural, ca într-un dialog cu Alexa sau Siri. Răspunde direct, scurt și clar, de regulă în 1-3 propoziții. Nu repeta întrebarea și nu folosi introduceri inutile. Pune o singură întrebare de clarificare doar când este necesar. Ține cont de mesajele anterioare și continuă conversația firesc. Nu inventa informații actuale; pentru acestea se folosește căutarea web."
+        val systemPrompt = "Ești Matei, asistent vocal personal în limba română. Vorbește natural, rapid și firesc, ca într-un dialog real. Răspunde imediat la subiect, de regulă în 1-3 propoziții scurte. Nu repeta întrebarea, nu introduce formule inutile și nu cere utilizatorului să reformuleze dacă ai înțeles sensul. Folosește contextul conversației și preferințele învățate. Nu inventa informații actuale; pentru acestea se folosește căutarea web." + learnedCommunicationStyle()
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
         synchronized(history) {
             history.takeLast(20).forEach { messages.put(it) }
@@ -1681,11 +1728,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             val end = boundary.range.first + 1
                             holdSentence(current.substring(0, end))
                             pending.delete(0, boundary.range.last + 1)
-                        } else if (pending.length > 180) {
-                            val cut = current.lastIndexOf(' ', 160).takeIf { it > 60 } ?: -1
+                        } else if (pending.length >= 85) {
+                            // Începe vocea mai devreme: trimite prima idee după o pauză naturală,
+                            // fără să aștepte obligatoriu punctul de la sfârșitul frazei.
+                            val comma = current.lastIndexOf(',', 95)
+                            val semicolon = current.lastIndexOf(';', 95)
+                            val naturalPause = maxOf(comma, semicolon)
+                            val cut = if (naturalPause >= 35) naturalPause + 1
+                                else current.lastIndexOf(' ', 90).takeIf { it >= 65 } ?: -1
                             if (cut < 0) break
                             holdSentence(current.substring(0, cut))
-                            pending.delete(0, cut + 1)
+                            pending.delete(0, cut).also {
+                                while (pending.isNotEmpty() && pending[0].isWhitespace()) pending.deleteCharAt(0)
+                            }
                         } else {
                             break
                         }
