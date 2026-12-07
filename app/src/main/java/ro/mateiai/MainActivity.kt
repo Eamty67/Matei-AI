@@ -527,7 +527,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             "hai citeste", "hai mai citeste", "ascult", "asculta",
             "zi odata", "zi odata citeste", "spune odata", "spune odata citeste",
             "da i drumul", "da i drumul acum", "hai da i drumul",
-            "citeste odata", "citeste te rog", "hai", "da"
+            "citeste odata", "citeste te rog"
         ) || n.startsWith("citeste mesaj") || n.startsWith("citesc mesaj") ||
             n.startsWith("hai citeste") || n.startsWith("zi odata") ||
             n.startsWith("spune odata") || n.startsWith("da ") && n.contains("citeste") ||
