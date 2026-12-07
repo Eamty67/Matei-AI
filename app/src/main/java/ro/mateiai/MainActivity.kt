@@ -108,7 +108,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         voiceOutputEnabled = prefs.getBoolean("voice_output_enabled", true)
         buildScreen()
         loadConversationHistory()
-        if (intent?.action == AtenaService.ACTION_WAKEWORD || intent?.action == AtenaService.ACTION_READ_NOTIFICATION) handleWakeIntent(intent)
+        if (intent?.action == AtenaService.ACTION_WAKEWORD || intent?.action == AtenaService.ACTION_READ_NOTIFICATION) {
+            handleWakeIntent(intent)
+        } else {
+            consumePendingWakeIntent()
+        }
         if (conversationActive) {
             listenButton.contentDescription = "Oprește conversația"
             listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF7888.toInt()) }
@@ -1962,36 +1966,56 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun handleWakeIntent(intent: Intent?) {
-        if (!conversationActive) return
-        when (intent?.action) {
-            AtenaService.ACTION_READ_NOTIFICATION -> {
-                standbyMode = false
-                prefs.edit().putBoolean("standby_mode", false).apply()
-                try { stopService(Intent(this, AtenaService::class.java)) } catch (_: Exception) {}
-                status.text = "📩 Am auzit. Citesc mesajul solicitat."
-                readLatestPendingNotification()
-                resetStandbyTimer()
-            }
-            AtenaService.ACTION_WAKEWORD -> {
-                standbyMode = false
-                prefs.edit().putBoolean("standby_mode", false).apply()
-                try { stopService(Intent(this, AtenaService::class.java)) } catch (_: Exception) {}
-                status.text = "🎉 Atena m-a trezit! Sunt aici, spune-mi tot!"
-                val command = intent.getStringExtra(AtenaService.EXTRA_SPOKEN).orEmpty().trim()
-                if (command.isNotBlank()) {
-                    if (isLatestReadRequest(command) || isPositiveNotificationReadChoice(command)) {
-                        readLatestPendingNotification()
-                        resetStandbyTimer()
-                    } else {
-                        question.setText(command)
-                        sendQuestion()
-                    }
-                } else {
-                    speak("Sunt aici. Te ascult.")
-                    resetStandbyTimer()
-                }
+        val action = intent?.action ?: return
+        if (action != AtenaService.ACTION_WAKEWORD && action != AtenaService.ACTION_READ_NOTIFICATION) return
+
+        // Starea salvată este autoritatea: Activity poate fi recreată de Android
+        // exact când serviciul de standby încearcă să o reactiveze.
+        conversationActive = prefs.getBoolean("conversation_active", conversationActive)
+        if (!conversationActive) {
+            logDiagnostic("WAKE: comanda Atena a ajuns, dar conversația nu este activă în preferințe.")
+            return
+        }
+
+        val command = intent.getStringExtra(AtenaService.EXTRA_SPOKEN).orEmpty().trim()
+        prefs.edit()
+            .putBoolean("standby_mode", false)
+            .remove("pending_wake_action")
+            .remove("pending_wake_spoken")
+            .remove("pending_wake_at")
+            .apply()
+        standbyMode = false
+        mainHandler.removeCallbacks(standbyFallbackRunnable)
+        mainHandler.removeCallbacks(standbyRunnable)
+        try { stopService(Intent(this, AtenaService::class.java)) } catch (_: Exception) {}
+
+        if (action == AtenaService.ACTION_READ_NOTIFICATION ||
+            isLatestReadRequest(command) || isPositiveNotificationReadChoice(command)) {
+            status.text = "📩 Am auzit. Citesc mesajul solicitat."
+            readLatestPendingNotification()
+        } else {
+            status.text = "🎉 Atena m-a trezit! Sunt aici, spune-mi tot!"
+            if (command.isNotBlank()) {
+                question.setText(command)
+                sendQuestion()
+            } else {
+                speak("Sunt aici. Te ascult.")
+                if (!voiceOutputEnabled) scheduleListeningRestart(250)
             }
         }
+        resetStandbyTimer()
+    }
+
+    private fun consumePendingWakeIntent() {
+        val action = prefs.getString("pending_wake_action", null) ?: return
+        val createdAt = prefs.getLong("pending_wake_at", 0L)
+        if (System.currentTimeMillis() - createdAt > 30_000L) {
+            prefs.edit().remove("pending_wake_action").remove("pending_wake_spoken").remove("pending_wake_at").apply()
+            return
+        }
+        val spoken = prefs.getString("pending_wake_spoken", "").orEmpty()
+        handleWakeIntent(Intent(this, MainActivity::class.java).setAction(action)
+            .putExtra(AtenaService.EXTRA_SPOKEN, spoken))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -2002,6 +2026,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onResume() {
         super.onResume()
+        // Recuperează comanda dacă Android a amânat deschiderea Activity din standby.
+        consumePendingWakeIntent()
         val sendResult = prefs.getString("matei_send_result", null)
         val sendAt = prefs.getLong("matei_send_result_at", 0L)
         val shownAt = prefs.getLong("matei_send_result_shown_at", 0L)
