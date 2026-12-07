@@ -88,8 +88,11 @@ export default function App() {
   const atenaHistoryRef = useRef([]);
   const atenaSpeechRunRef = useRef(0);
   const [learningCount,setLearningCount] = useState(0);
+  const [speakerOverride,setSpeakerOverride] = useState(null); // null = automat 22:00-07:00
+  const [clockNow,setClockNow] = useState(new Date());
+  const isNightQuiet = speakerOverride===null ? (clockNow.getHours()>=22 || clockNow.getHours()<7) : speakerOverride;
 
-  useSpeechRecognitionEvent('start',()=>{setAtenaListening(true);setAtenaStatus('Te ascult…');});
+  useEffect(()=>{\n    const timer=setInterval(()=>setClockNow(new Date()),30000);\n    return ()=>clearInterval(timer);\n  },[]);\n\n  useSpeechRecognitionEvent('start',()=>{setAtenaListening(true);setAtenaStatus('Te ascult…');});
   useSpeechRecognitionEvent('end',()=>{
     setAtenaListening(false);
     if(atenaActiveRef.current && !atenaBusyRef.current){
@@ -227,7 +230,7 @@ export default function App() {
         const maleVoice=romanianVoices.find(v=>String(v.gender||'').toLowerCase()==='male'&&!isFemaleVoice(v))
           ||romanianVoices.find(v=>!isFemaleVoice(v)&&/(^|[^a-z])(male|masculin|bărbat|man)([^a-z]|$)|emil|andrei/i.test(voiceInfo(v)));
         if(maleVoice?.identifier){
-          Speech.speak(spokenAnswer,{language:'ro-RO',voice:maleVoice.identifier,rate:1.0,pitch:1.0,onDone:finishAtenaSpeech,onStopped:finishAtenaSpeech,onError:finishAtenaSpeech});
+          if(isNightQuiet){setAtenaStatus('Mod silențios activ. Microfonul și comenzile Atena rămân pornite.');finishAtenaSpeech();}\n          else Speech.speak(spokenAnswer,{language:'ro-RO',voice:maleVoice.identifier,rate:1.0,pitch:1.0,onDone:finishAtenaSpeech,onStopped:finishAtenaSpeech,onError:finishAtenaSpeech});
         }else{
           setAtenaStatus('Nu am găsit o voce masculină română instalată. În Android, instalează vocea română masculină Emil/Andrei în Setări > Gestionare generală > Text transformat în vorbire, apoi redeschide Atena. Nu voi înlocui vocea lui Atena cu una feminină.');
           atenaBusyRef.current=false;setAtenaBusy(false);
@@ -473,7 +476,7 @@ export default function App() {
           </View>)}
         </Panel>
         {atenaBusy&&<Text style={s.muted}>Atena pregătește răspunsul…</Text>}
-        <Button title="Oprește vocea lui Atena" kind="secondary" onPress={interruptAtenaSpeech}/>
+        <View style={s.row}>\n          <Button title={isNightQuiet?'🔇 DIFUZOR OPRIT':'🔊 DIFUZOR PORNIT'} kind={isNightQuiet?'secondary':'primary'} onPress={()=>setSpeakerOverride(current=>current===null?!((clockNow.getHours()>=22||clockNow.getHours()<7)):null)}/>\n          <Button title="Oprește vocea lui Atena" kind="secondary" onPress={interruptAtenaSpeech}/>\n        </View>\n        <Text style={[s.muted,{textAlign:'center',marginTop:6}]}>{speakerOverride===null?'Program automat: 22:00–07:00. Apasă difuzorul pentru modificare manuală.':speakerOverride?'Silențios manual. Apasă difuzorul pentru revenire la program automat.':'Sunet pornit manual. Apasă difuzorul pentru revenire la program automat.'}</Text>
       </>}
       {tab==='tickets'&&<>
         <Heading>Bilete manuale <Button title="Șterge" kind="ghost" small onPress={clearTickets}/></Heading>
