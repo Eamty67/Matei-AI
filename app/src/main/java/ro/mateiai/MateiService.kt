@@ -30,20 +30,20 @@ class AtenaService : Service() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private var recognizer: SpeechRecognizer? = null
+    private val recognitionRestart = Runnable {
+        if (standbyListening && !listening) startRecognitionAttempt()
+    }
     private val recognitionWatchdog = Runnable {
-        if (standbyListening) {
-            // SpeechRecognizer se poate bloca fără să mai trimită onError/onResults.
-            // Îl recreăm periodic, ca standby-ul să nu rămână mut.
+        // Supraveghere rară, doar pentru o sesiune realmente blocată.
+        // Nu distrugem recognizerul și nu repornim microfonul la fiecare câteva secunde.
+        if (standbyListening && listening) {
             listening = false
             try { recognizer?.cancel() } catch (_: Exception) {}
-            try { recognizer?.destroy() } catch (_: Exception) {}
-            recognizer = null
-            handler.postDelayed({
-                if (standbyListening) startRecognitionAttempt()
-            }, 500L)
+            handler.removeCallbacks(recognitionRestart)
+            handler.postDelayed(recognitionRestart, 1500L)
         }
     }
-    private var recognizer: SpeechRecognizer? = null
     private var listening = false
     private var standbyListening = false
     private var preferOfflineWake = false
@@ -118,11 +118,11 @@ class AtenaService : Service() {
     private fun startRecognitionAttempt() {
         if (!standbyListening || listening) return
         try {
-            recognizer?.destroy()
-            // Păstrăm recognizerul Android standard, care funcționa pe telefon.
-            // Modul on-device a împiedicat detectarea cuvântului de activare pe unele dispozitive.
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
-                sr.setRecognitionListener(object : RecognitionListener {
+            // Refolosim aceeași instanță SpeechRecognizer între rezultate.
+            // Recrearea la fiecare reluare producea cicluri dese de pornire/opriere și bipuri.
+            if (recognizer == null) {
+                recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
+                    sr.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) { listening = true }
                     override fun onBeginningOfSpeech() {}
                     override fun onRmsChanged(rmsdB: Float) {}
@@ -157,7 +157,8 @@ class AtenaService : Service() {
                         if (containsWakePhrase(spoken) || isReadChoice(spoken)) handleStandbySpeech(spoken)
                     }
                     override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
+                    })
+                }
             }
             val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -166,13 +167,13 @@ class AtenaService : Service() {
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOfflineWake)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 5000L)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             }
             recognizer?.startListening(speechIntent)
             handler.removeCallbacks(recognitionWatchdog)
-            handler.postDelayed(recognitionWatchdog, 12_000L)
+            handler.postDelayed(recognitionWatchdog, 90_000L)
         } catch (_: Exception) {
             listening = false
             scheduleWakeRestart(1200)
@@ -263,10 +264,9 @@ class AtenaService : Service() {
 
     private fun scheduleWakeRestart(delay: Long) {
         if (!standbyListening) return
-        handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({
-            if (standbyListening) startRecognitionAttempt()
-        }, delay)
+        handler.removeCallbacks(recognitionRestart)
+        handler.removeCallbacks(recognitionWatchdog)
+        handler.postDelayed(recognitionRestart, delay)
     }
 
     private fun stopWakeWordListening() {
