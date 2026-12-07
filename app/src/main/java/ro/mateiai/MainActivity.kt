@@ -2128,7 +2128,3 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         speechRecognizer = null
         scope.cancel()
         tts?.stop()
-        tts?.shutdown()
-        super.onDestroy()
-    }
-}
