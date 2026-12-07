@@ -29,6 +29,19 @@ class AtenaService : Service() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private val recognitionWatchdog = Runnable {
+        if (standbyListening) {
+            // SpeechRecognizer se poate bloca fără să mai trimită onError/onResults.
+            // Îl recreăm periodic, ca standby-ul să nu rămână mut.
+            listening = false
+            try { recognizer?.cancel() } catch (_: Exception) {}
+            try { recognizer?.destroy() } catch (_: Exception) {}
+            recognizer = null
+            handler.postDelayed({
+                if (standbyListening) startRecognitionAttempt()
+            }, 500L)
+        }
+    }
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
     private var standbyListening = false
@@ -184,6 +197,8 @@ class AtenaService : Service() {
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             }
             recognizer?.startListening(speechIntent)
+            handler.removeCallbacks(recognitionWatchdog)
+            handler.postDelayed(recognitionWatchdog, 12_000L)
         } catch (_: Exception) {
             listening = false
             scheduleWakeRestart(1200)
@@ -202,6 +217,7 @@ class AtenaService : Service() {
         standbyListening = false
         listening = false
         handler.removeCallbacksAndMessages(null)
+        handler.removeCallbacks(recognitionWatchdog)
         try { recognizer?.cancel() } catch (_: Exception) {}
         try { recognizer?.destroy() } catch (_: Exception) {}
         recognizer = null
