@@ -513,13 +513,21 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun isPositiveNotificationReadChoice(value: String): Boolean {
         val n = normalizeMessageCommand(value)
         if (n.isBlank()) return false
-        return n == "da" || n == "sigur" || n == "bine" || n == "acum" ||
-            n == "citeste" || n == "citesc" || n == "citeste acum" ||
-            n == "citesc acum" || n == "citeste l" || n == "citeste l acum" ||
-            n == "citeste l te rog" || n == "da citeste" || n == "da citeste acum" ||
-            n == "da citesc" || n == "citeste mesajul" || n == "citeste mesajele" ||
-            n == "citeste mi mesajul" || n == "citeste l te rog acum" ||
-            n.startsWith("citeste mesaj") || n.startsWith("citesc mesaj")
+        // Acceptăm confirmări naturale, inclusiv un singur „citește”.
+        return n in setOf(
+            "da", "da da", "sigur", "bine", "acum", "hai", "hai citeste",
+            "da hai", "da hai citeste", "da citeste", "da da citeste",
+            "citeste", "citesc", "citeste acum", "citesc acum",
+            "citeste l", "citeste l acum", "citeste l te rog",
+            "da citeste acum", "da citesc", "da da citeste acum",
+            "citeste mesajul", "citeste mesajele", "citeste mi mesajul",
+            "citeste l te rog acum", "da i drumul", "da i drumul citeste",
+            "da drumul", "dai drumul", "da i drumul acum",
+            "ok citeste", "bine citeste", "sigur citeste", "continua"
+        ) || n.startsWith("citeste mesaj") || n.startsWith("citesc mesaj") ||
+            n.startsWith("da ") && n.contains("citeste") ||
+            n.startsWith("da ") && n.contains("citesc") ||
+            n.contains("da i drumul")
     }
 
     private fun isLatestReadRequest(value: String): Boolean {
@@ -575,6 +583,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun readLatestPendingNotification() {
         val prefs = getSharedPreferences("atena_notifications", MODE_PRIVATE)
+        val announcedKey = prefs.getString("last_announced_key", "").orEmpty()
         prefs.edit().putBoolean("awaiting_read_choice", false).apply()
         val items = try { JSONArray(prefs.getString("pending", "[]")) } catch (_: Exception) { JSONArray() }
         if (items.length() == 0) {
@@ -583,7 +592,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             speak(reply)
             return
         }
-        val item = items.optJSONObject(items.length() - 1)
+        var item: JSONObject? = null
+        if (announcedKey.isNotBlank()) {
+            for (i in 0 until items.length()) {
+                val candidate = items.optJSONObject(i) ?: continue
+                if (candidate.optString("key") == announcedKey) { item = candidate; break }
+            }
+        }
+        if (item == null) item = items.optJSONObject(items.length() - 1)
         if (item == null) { speak("Nu pot identifica notificarea."); return }
         val app = item.optString("app", "aplicație")
         val sender = item.optString("title", "expeditor necunoscut")
@@ -1503,14 +1519,17 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             readDeferredNotifications()
             return
         }
-        val awaitingReadChoice = getSharedPreferences("atena_notifications", MODE_PRIVATE)
-            .getBoolean("awaiting_read_choice", false)
+        val notificationPrefs = getSharedPreferences("atena_notifications", MODE_PRIVATE)
+        val awaitingReadChoice = notificationPrefs.getBoolean("awaiting_read_choice", false)
+        val hasPendingNotification = try {
+            JSONArray(notificationPrefs.getString("pending", "[]")).length() > 0
+        } catch (_: Exception) { false }
         val normalizedReadChoice = normalizeMessageCommand(prompt)
-        if (awaitingReadChoice && (
-                isPositiveNotificationReadChoice(prompt) ||
-                normalizedReadChoice.contains("citeste") ||
-                normalizedReadChoice.contains("citesc")
-            )) {
+        val shortReadCommand = isPositiveNotificationReadChoice(prompt) ||
+            normalizedReadChoice == "citeste" || normalizedReadChoice == "citesc" ||
+            normalizedReadChoice == "da citeste" || normalizedReadChoice == "da da citeste" ||
+            normalizedReadChoice == "da i drumul"
+        if ((awaitingReadChoice || hasPendingNotification && shortReadCommand) && shortReadCommand) {
             question.setText("")
             append("Tu: $prompt\\n")
             readLatestPendingNotification()
@@ -1523,6 +1542,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return
         }
         if (normalized.contains("mai târziu") || normalized.contains("mai tarziu") || normalized.contains("amână") || normalized.contains("amana")) {
+            getSharedPreferences("atena_notifications", MODE_PRIVATE).edit()
+                .putBoolean("awaiting_read_choice", false).apply()
             question.setText("")
             val reply = "Bine. Nu citesc mesajul acum. L-am păstrat pentru mai târziu."
             append("Tu: $prompt\\n\\nMatei: $reply\\n")
