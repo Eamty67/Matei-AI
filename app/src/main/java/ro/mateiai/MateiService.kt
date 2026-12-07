@@ -23,6 +23,7 @@ class AtenaService : Service() {
         const val ACTION_STANDBY = "ro.atenaai.action.STANDBY"
         const val ACTION_ACTIVE = "ro.atenaai.action.ACTIVE"
         const val ACTION_WAKEWORD = "ro.atenaai.action.WAKEWORD"
+        const val ACTION_READ_NOTIFICATION = "ro.atenaai.action.READ_NOTIFICATION"
         const val EXTRA_SPOKEN = "spoken_text"
         private const val CHANNEL_ID = "matei_alive"
         private const val NOTIFICATION_ID = 17
@@ -148,40 +149,13 @@ class AtenaService : Service() {
                         consecutiveErrors = 0
                         val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull().orEmpty().trim()
-                        val normalized = spoken.lowercase(Locale("ro", "RO"))
-                            .replace("ă", "a").replace("â", "a").replace("î", "i")
-                            .replace("ș", "s").replace("ş", "s").replace("ț", "t").replace("ţ", "t")
-                            .replace(Regex("[^a-z0-9 ]"), " ")
-                            .replace(Regex("\\s+"), " ").trim()
-                            .replace(Regex("\\bathena\\b"), "atena")
-                            .replace(Regex("\\ba\\s+tena\\b"), "atena")
-                            .replace(Regex("\\ba\\s+te\\s+na\\b"), "atena")
-                        if (normalized.split(" ").any { it == "atena" }) {
-                            standbyListening = false
-                            val command = spoken.replace(Regex("(?i)\\b(?:atena|athena|a\\s+tena|a\\s+te\\s+na)\\b[,\\s.!?;:]*"), "").trim()
-                            getSharedPreferences("atena_private", MODE_PRIVATE).edit()
-                                .putBoolean("standby_mode", false).apply()
-                            try { recognizer?.cancel() } catch (_: Exception) {}
-                            try { recognizer?.destroy() } catch (_: Exception) {}
-                            recognizer = null
-                            acquireScreenWakeLock()
-                            val wakeIntent = Intent(this@AtenaService, MainActivity::class.java).apply {
-                                action = ACTION_WAKEWORD
-                                putExtra(EXTRA_SPOKEN, command)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                            }
-                            // Notificarea full-screen oferă și calea Android permisă pentru trezirea
-                            // interfeței când activitatea este în fundal sau ecranul este stins.
-                            showWakeNotification(wakeIntent)
-                            try { startActivity(wakeIntent) } catch (_: Exception) {
-                                updateNotification("Atena detectată. Deschide notificarea Matei pentru a continua.")
-                            }
-                            updateNotification("Atena/Athena detectată. Matei a fost reactivat.")
-                        } else {
-                            scheduleWakeRestart(350)
-                        }
+                        handleStandbySpeech(spoken)
                     }
-                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val spoken = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull().orEmpty().trim()
+                        if (containsWakePhrase(spoken) || isReadChoice(spoken)) handleStandbySpeech(spoken)
+                    }
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
             }
@@ -190,7 +164,7 @@ class AtenaService : Service() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ro-RO")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ro-RO")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOfflineWake)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
@@ -202,6 +176,80 @@ class AtenaService : Service() {
         } catch (_: Exception) {
             listening = false
             scheduleWakeRestart(1200)
+        }
+    }
+
+    private fun normalizeStandbySpeech(value: String): String =
+        value.lowercase(Locale("ro", "RO"))
+            .replace("ă", "a").replace("â", "a").replace("î", "i")
+            .replace("ș", "s").replace("ş", "s").replace("ț", "t").replace("ţ", "t")
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+            .replace(Regex("\\bathena\\b"), "atena")
+            .replace(Regex("\\ba\\s+tena\\b"), "atena")
+            .replace(Regex("\\ba\\s+te\\s+na\\b"), "atena")
+
+    private fun containsWakePhrase(value: String): Boolean =
+        normalizeStandbySpeech(value).split(" ").any { it == "atena" }
+
+    private fun isReadChoice(value: String): Boolean {
+        val n = normalizeStandbySpeech(value)
+        val waiting = getSharedPreferences("atena_notifications", MODE_PRIVATE)
+            .getBoolean("awaiting_read_choice", false)
+        if (!waiting) return n.contains("citeste") || n.contains("citesc")
+        return n.contains("citeste") || n.contains("citesc") ||
+            n == "da" || n == "acum" || n == "sigur" || n == "bine" ||
+            n == "da citeste" || n == "da citeste acum"
+    }
+
+    private fun handleStandbySpeech(spoken: String) {
+        if (!standbyListening) return
+        val normalized = normalizeStandbySpeech(spoken)
+        val wake = containsWakePhrase(spoken)
+        val read = isReadChoice(spoken)
+        val later = normalized.contains("mai tarziu") || normalized.contains("nu acum") ||
+            normalized == "mai tarziu"
+        if (later) {
+            getSharedPreferences("atena_notifications", MODE_PRIVATE).edit()
+                .putBoolean("awaiting_read_choice", false).apply()
+            scheduleWakeRestart(250)
+            return
+        }
+        if (!wake && !read) {
+            scheduleWakeRestart(300)
+            return
+        }
+
+        standbyListening = false
+        listening = false
+        handler.removeCallbacksAndMessages(null)
+        try { recognizer?.cancel() } catch (_: Exception) {}
+        try { recognizer?.destroy() } catch (_: Exception) {}
+        recognizer = null
+        getSharedPreferences("atena_private", MODE_PRIVATE).edit()
+            .putBoolean("standby_mode", false).apply()
+        acquireScreenWakeLock()
+
+        val command = spoken.replace(
+            Regex("(?i)\\b(?:atena|athena|a\\s+tena|a\\s+te\\s+na)\\b[,\\s.!?;:]*"),
+            ""
+        ).trim()
+        val targetAction = if (read) ACTION_READ_NOTIFICATION else ACTION_WAKEWORD
+        val wakeIntent = Intent(this@AtenaService, MainActivity::class.java).apply {
+            action = targetAction
+            putExtra(EXTRA_SPOKEN, command)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        if (wake) {
+            showWakeNotification(wakeIntent)
+            updateNotification("Atena detectată. Matei revine la conversație.")
+        } else {
+            updateNotification("Comanda de citire a fost detectată.")
+        }
+        try {
+            startActivity(wakeIntent)
+        } catch (_: Exception) {
+            if (wake) updateNotification("Atena detectată. Atinge notificarea Matei pentru a reveni.")
         }
     }
 
