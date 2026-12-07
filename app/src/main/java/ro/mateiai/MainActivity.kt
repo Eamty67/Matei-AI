@@ -54,6 +54,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var debugBox: TextView
     private lateinit var listenButton: Button
     private lateinit var stopVoiceButton: Button
+    private lateinit var speakerButton: Button
+    private var voiceOutputEnabled = true
     private var speechRecognizer: SpeechRecognizer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var restartPending = false
@@ -93,6 +95,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         requestRuntimePermissions()
         conversationActive = prefs.getBoolean("conversation_active", false)
         standbyMode = prefs.getBoolean("standby_mode", false)
+        voiceOutputEnabled = prefs.getBoolean("voice_output_enabled", true)
         buildScreen()
         loadConversationHistory()
         if (intent?.action == AtenaService.ACTION_WAKEWORD) handleWakeIntent(intent)
@@ -308,9 +311,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             elevation = 12f
             setOnClickListener { toggleConversation() }
         }
+        speakerButton = actionButton("🔊 DIFUZOR PORNIT", mint) { toggleVoiceOutput() }.apply {
+            setTextColor(0xFF10243A.toInt())
+        }
         stopVoiceButton = actionButton("⏹  OPREȘTE VOCEA", pink) { stopAtenaVoice() }.apply {
             setTextColor(white)
         }
+        updateSpeakerButton()
 
         root.addView(header)
         root.addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 7 })
@@ -326,7 +333,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER_HORIZONTAL
             topMargin = (5 * resources.displayMetrics.density).toInt()
         })
-        root.addView(stopVoiceButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4 })
+        val voiceControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        voiceControls.addView(speakerButton, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = 4 })
+        voiceControls.addView(stopVoiceButton, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = 4 })
+        root.addView(voiceControls, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4 })
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val density = resources.displayMetrics.density
@@ -1392,7 +1405,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         prefs.edit().putBoolean("standby_mode", true).apply()
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena»!"
-        if (ttsReady) {
+        if (ttsReady && voiceOutputEnabled) {
             val result = tts?.speak("Am intrat în standby. Spune Atena ca să mă reactivezi.", TextToSpeech.QUEUE_FLUSH, null, "matei_standby")
             if (result == TextToSpeech.ERROR) startStandbyWakeService()
         } else startStandbyWakeService()
@@ -1692,7 +1705,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun speakStreamChunk(text: String, index: Int, isFinal: Boolean) {
-        if (!ttsReady || text.isBlank()) return
+        if (!ttsReady || !voiceOutputEnabled || text.isBlank()) return
         val utteranceId = if (isFinal) "matei_reply" else "matei_stream_$index"
         val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
         tts?.speak(text, queueMode, null, utteranceId)
@@ -1804,13 +1817,37 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun speak(text: String) {
+        if (!voiceOutputEnabled) { if (conversationActive) scheduleListeningRestart(700); return }
         if (!ttsReady) { if (conversationActive) scheduleListeningRestart(700); return }
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "matei_reply")
     }
 
     private fun speakQueued(text: String) {
+        if (!voiceOutputEnabled) { if (conversationActive) scheduleListeningRestart(700); return }
         if (!ttsReady) { if (conversationActive) scheduleListeningRestart(700); return }
         tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "matei_reply")
+    }
+
+    private fun updateSpeakerButton() {
+        if (!::speakerButton.isInitialized) return
+        speakerButton.text = if (voiceOutputEnabled) "🔊 DIFUZOR PORNIT" else "🔇 DIFUZOR OPRIT"
+        speakerButton.background = GradientDrawable().apply {
+            setColor(if (voiceOutputEnabled) 0xFF55E6B0.toInt() else 0xFF64708D.toInt())
+            cornerRadius = 18f
+        }
+        speakerButton.contentDescription = if (voiceOutputEnabled) "Oprește vocea lui Matei" else "Pornește vocea lui Matei"
+    }
+
+    private fun toggleVoiceOutput() {
+        voiceOutputEnabled = !voiceOutputEnabled
+        prefs.edit().putBoolean("voice_output_enabled", voiceOutputEnabled).apply()
+        if (!voiceOutputEnabled) {
+            try { tts?.stop() } catch (_: Exception) {}
+            status.text = "🔇 Difuzor oprit. Matei continuă să te asculte și să răspundă în scris."
+        } else {
+            status.text = "🔊 Difuzor pornit. Matei va răspunde din nou cu voce."
+        }
+        updateSpeakerButton()
     }
 
     // Oprește numai redarea vocală; conversația și motorul AI rămân active.
