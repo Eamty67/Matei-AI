@@ -29,6 +29,19 @@ class AtenaService : Service() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private val recognitionWatchdog = Runnable {
+        if (standbyListening) {
+            // SpeechRecognizer se poate bloca fără să mai trimită onError/onResults.
+            // Îl recreăm periodic, ca standby-ul să nu rămână mut.
+            listening = false
+            try { recognizer?.cancel() } catch (_: Exception) {}
+            try { recognizer?.destroy() } catch (_: Exception) {}
+            recognizer = null
+            handler.postDelayed({
+                if (standbyListening) startRecognitionAttempt()
+            }, 500L)
+        }
+    }
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
     private var standbyListening = false
@@ -140,9 +153,12 @@ class AtenaService : Service() {
                             .replace("ș", "s").replace("ş", "s").replace("ț", "t").replace("ţ", "t")
                             .replace(Regex("[^a-z0-9 ]"), " ")
                             .replace(Regex("\\s+"), " ").trim()
+                            .replace(Regex("\\bathena\\b"), "atena")
+                            .replace(Regex("\\ba\\s+tena\\b"), "atena")
+                            .replace(Regex("\\ba\\s+te\\s+na\\b"), "atena")
                         if (normalized.split(" ").any { it == "atena" }) {
                             standbyListening = false
-                            val command = spoken.replace(Regex("(?i)\\batena\\b[,\\s.!?;:]*"), "").trim()
+                            val command = spoken.replace(Regex("(?i)\\b(?:atena|athena|a\\s+tena|a\\s+te\\s+na)\\b[,\\s.!?;:]*"), "").trim()
                             getSharedPreferences("atena_private", MODE_PRIVATE).edit()
                                 .putBoolean("standby_mode", false).apply()
                             try { recognizer?.cancel() } catch (_: Exception) {}
@@ -160,7 +176,7 @@ class AtenaService : Service() {
                             try { startActivity(wakeIntent) } catch (_: Exception) {
                                 updateNotification("Atena detectată. Deschide notificarea Matei pentru a continua.")
                             }
-                            updateNotification("Atena detectată. Matei a fost reactivat.")
+                            updateNotification("Atena/Athena detectată. Matei a fost reactivat.")
                         } else {
                             scheduleWakeRestart(350)
                         }
@@ -181,6 +197,8 @@ class AtenaService : Service() {
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             }
             recognizer?.startListening(speechIntent)
+            handler.removeCallbacks(recognitionWatchdog)
+            handler.postDelayed(recognitionWatchdog, 12_000L)
         } catch (_: Exception) {
             listening = false
             scheduleWakeRestart(1200)
@@ -199,6 +217,7 @@ class AtenaService : Service() {
         standbyListening = false
         listening = false
         handler.removeCallbacksAndMessages(null)
+        handler.removeCallbacks(recognitionWatchdog)
         try { recognizer?.cancel() } catch (_: Exception) {}
         try { recognizer?.destroy() } catch (_: Exception) {}
         recognizer = null

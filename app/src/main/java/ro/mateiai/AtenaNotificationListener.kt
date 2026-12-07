@@ -1,6 +1,10 @@
 package ro.atenaai
 
 import android.app.Notification
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Parcelable
 import android.service.notification.NotificationListenerService
@@ -11,13 +15,34 @@ import org.json.JSONObject
 import java.util.Locale
 
 class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.OnInitListener {
+    companion object {
+        const val ACTION_STOP_NOTIFICATION_SPEECH = "ro.atenaai.action.STOP_NOTIFICATION_SPEECH"
+    }
+
     private var speaker: TextToSpeech? = null
     private var ready = false
+    private val stopSpeechReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_STOP_NOTIFICATION_SPEECH) {
+                try { speaker?.stop() } catch (_: Exception) {}
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         speaker = TextToSpeech(applicationContext, this)
+        val filter = IntentFilter(ACTION_STOP_NOTIFICATION_SPEECH)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(stopSpeechReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(stopSpeechReceiver, filter)
+        }
     }
+
+    private fun isVoiceOutputEnabled(): Boolean =
+        getSharedPreferences("atena_private", MODE_PRIVATE).getBoolean("voice_output_enabled", true)
 
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) return
@@ -89,7 +114,12 @@ class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.On
         val sender = title.ifBlank { "un expeditor necunoscut" }
         val prompt = "Ai primit un mesaj în $appName de la $sender. Îl citesc acum sau mai târziu?"
         announcementPrefs.edit().putString("last_signature", signature).putLong("last_at", now).apply()
-        if (ready) speaker?.speak(prompt, TextToSpeech.QUEUE_FLUSH, null, "matei_notification_${sbn.postTime}")
+        // Citirea notificărilor folosește un TTS separat de vocea principală.
+        // Verificăm aceeași setare salvată de butonul DIFUZOR și oprim anunțurile
+        // când utilizatorul a dezactivat difuzorul.
+        if (ready && isVoiceOutputEnabled()) {
+            speaker?.speak(prompt, TextToSpeech.QUEUE_FLUSH, null, "matei_notification_${sbn.postTime}")
+        }
     }
 
     private fun savePending(item: JSONObject) {
@@ -106,6 +136,7 @@ class AtenaNotificationListener : NotificationListenerService(), TextToSpeech.On
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(stopSpeechReceiver) } catch (_: Exception) {}
         try { speaker?.stop(); speaker?.shutdown() } catch (_: Exception) {}
         speaker = null
         super.onDestroy()
