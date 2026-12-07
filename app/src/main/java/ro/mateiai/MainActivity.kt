@@ -76,6 +76,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var conversationActive = false
     private var requestBusy = false
     private var pendingStartAfterPermission = false
+    private val standbyFallbackRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!conversationActive || !standbyMode) return
+            if (tts?.isSpeaking == true) {
+                mainHandler.postDelayed(this, 1_000L)
+            } else {
+                startStandbyWakeService()
+            }
+        }
+    }
     private var pendingRouteDestination: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).writeTimeout(15, TimeUnit.SECONDS).build()
@@ -501,6 +511,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             .replace("ș", "s").replace("ş", "s").replace("ț", "t").replace("ţ", "t")
             .replace(Regex("[^a-z0-9 ]"), " ")
             .replace(Regex("\\s+"), " ").trim()
+
+    private fun normalizeWakePhrase(value: String): String =
+        normalizeMessageCommand(value)
+            .replace(Regex("\\bathena\\b"), "atena")
+            .replace(Regex("\\ba\\s+tena\\b"), "atena")
+            .replace(Regex("\\ba\\s+te\\s+na\\b"), "atena")
+
+    private fun containsWakePhrase(value: String): Boolean =
+        Regex("\\batena\\b").containsMatchIn(normalizeWakePhrase(value))
 
     private fun isDeferredReadRequest(value: String): Boolean {
         val n = normalizeMessageCommand(value)
@@ -1325,11 +1344,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         override fun onResults(results: Bundle?) {
                             val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
                             if (standbyMode) {
-                                val wakeText = spoken.lowercase(Locale("ro", "RO"))
-                                if (wakeText.contains("atena")) {
+                                if (containsWakePhrase(spoken)) {
                                     standbyMode = false
                                     prefs.edit().putBoolean("standby_mode", false).apply()
-                                    val command = spoken.replace(Regex("(?i)\\batena\\b[, ]*"), "").trim()
+                                    mainHandler.removeCallbacks(standbyFallbackRunnable)
+                                    val command = spoken.replace(Regex("(?i)\\b(?:atena|athena|a\\s+tena|a\\s+te\\s+na)\\b[,\\s.!?;:]*"), "").trim()
                                     status.text = "🎉 Atena m-a trezit! Sunt aici, spune-mi tot!"
                                     resetStandbyTimer()
                                     if (command.isNotBlank()) {
@@ -1405,10 +1424,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         prefs.edit().putBoolean("standby_mode", true).apply()
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena»!"
+        mainHandler.removeCallbacks(standbyFallbackRunnable)
         if (ttsReady && voiceOutputEnabled) {
-            val result = tts?.speak("Am intrat în standby. Spune Atena ca să mă reactivezi.", TextToSpeech.QUEUE_FLUSH, null, "matei_standby")
-            if (result == TextToSpeech.ERROR) startStandbyWakeService()
-        } else startStandbyWakeService()
+            val result = tts?.speak("Am intrat în standby. Spune Atena sau Athena ca să mă reactivezi.", TextToSpeech.QUEUE_FLUSH, null, "matei_standby")
+            if (result == TextToSpeech.ERROR) {
+                startStandbyWakeService()
+            } else {
+                // Unele motoare TTS nu trimit întotdeauna onDone/onError. Nu lăsăm
+                // serviciul de ascultare blocat în așteptarea callback-ului.
+                mainHandler.postDelayed(standbyFallbackRunnable, 1_500L)
+            }
+        } else {
+            startStandbyWakeService()
+        }
     }
 
     private fun startStandbyWakeService() {
@@ -1843,6 +1871,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         prefs.edit().putBoolean("voice_output_enabled", voiceOutputEnabled).apply()
         if (!voiceOutputEnabled) {
             try { tts?.stop() } catch (_: Exception) {}
+            sendBroadcast(Intent(AtenaNotificationListener.ACTION_STOP_NOTIFICATION_SPEECH).setPackage(packageName))
             status.text = "🔇 Difuzor oprit. Matei continuă să te asculte și să răspundă în scris."
         } else {
             status.text = "🔊 Difuzor pornit. Matei va răspunde din nou cu voce."
@@ -1898,8 +1927,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         runOnUiThread { removePendingNotifications(keys) }
                     }
                     if (utteranceId == "matei_standby" && conversationActive) runOnUiThread {
+                        mainHandler.removeCallbacks(standbyFallbackRunnable)
                         standbyMode = true
-                        status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena»!"
+                        status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena» sau «Athena»!"
                         startStandbyWakeService()
                     } else if (utteranceId == "matei_reply" && conversationActive) runOnUiThread {
                         resetStandbyTimer()
@@ -1917,8 +1947,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     runOnUiThread {
                         if (utteranceId == "matei_standby") {
                             // Chiar dacă motorul TTS nu poate rosti anunțul, intrăm totuși în standby.
+                            mainHandler.removeCallbacks(standbyFallbackRunnable)
                             standbyMode = true
-                            status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena»!"
+                            status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena» sau «Athena»!"
                             startStandbyWakeService()
                         } else {
                             resetStandbyTimer()
@@ -1963,8 +1994,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val savedStandby = prefs.getBoolean("standby_mode", standbyMode)
         if (conversationActive && standbyMode && !savedStandby) {
             standbyMode = false
+            mainHandler.removeCallbacks(standbyFallbackRunnable)
             try { stopService(Intent(this, AtenaService::class.java)) } catch (_: Exception) {}
             status.text = "🎉 Atena m-a trezit! Sunt aici, spune-mi tot!"
+        }
+        if (conversationActive && standbyMode) {
+            // Dacă Android a omorât serviciul în fundal, îl pornim din nou când
+            // aplicația revine în prim-plan, fără să cerem apăsarea microfonului.
+            mainHandler.removeCallbacks(standbyFallbackRunnable)
+            mainHandler.postDelayed(standbyFallbackRunnable, 300L)
         }
         if (conversationActive && !standbyMode && !requestBusy && tts?.isSpeaking != true &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
