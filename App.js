@@ -9,6 +9,7 @@ import {
 
 const FEED_URL = 'https://raw.githubusercontent.com/Eamty67/RobotFotbal/AI-Hub/data/football-data.json';
 const KEY_STORE = 'aihub.apifootball.key.v1';
+const LEARNING_STORE = 'matei.learning.conversations.v1';
 const C = {
   bg:'#07111F', panel:'#101E31', panel2:'#172A43', line:'#29415E',
   text:'#F4F7FC', muted:'#9CB0C9', cyan:'#5AD8E8', blue:'#6BAEFF',
@@ -86,6 +87,7 @@ export default function App() {
   const atenaRestartRef = useRef(null);
   const atenaHistoryRef = useRef([]);
   const atenaSpeechRunRef = useRef(0);
+  const [learningCount,setLearningCount] = useState(0);
 
   useSpeechRecognitionEvent('start',()=>{setAtenaListening(true);setAtenaStatus('Te ascult…');});
   useSpeechRecognitionEvent('end',()=>{
@@ -126,8 +128,8 @@ export default function App() {
     let alive = true;
     (async () => {
       try {
-        const [key,savedTickets,savedHistory,savedGeminiKey,savedGroqKey] = await Promise.all([
-          AsyncStorage.getItem(KEY_STORE),AsyncStorage.getItem('aihub.tickets.v1'),AsyncStorage.getItem('aihub.history.v1'),AsyncStorage.getItem('aihub.gemini.key.v1'),AsyncStorage.getItem('aihub.groq.key.v1')
+        const [key,savedTickets,savedHistory,savedGeminiKey,savedGroqKey,savedLearning] = await Promise.all([
+          AsyncStorage.getItem(KEY_STORE),AsyncStorage.getItem('aihub.tickets.v1'),AsyncStorage.getItem('aihub.history.v1'),AsyncStorage.getItem('aihub.gemini.key.v1'),AsyncStorage.getItem('aihub.groq.key.v1'),AsyncStorage.getItem(LEARNING_STORE)
         ]);
         if (!alive) return;
         if (key) { setApiKey(key); setKeyDraft(key); setApiStatus('Cheie salvată pe acest telefon'); }
@@ -135,6 +137,7 @@ export default function App() {
         if (savedHistory) setHistory(JSON.parse(savedHistory));
         if (savedGeminiKey) {setGeminiKey(savedGeminiKey);setGeminiDraft(savedGeminiKey);}
         if (savedGroqKey) {setGroqKey(savedGroqKey);setGroqDraft(savedGroqKey);setAtenaStatus('Groq este configurat. Activează conversația vocală.');}
+        if (savedLearning) { try { const memory=JSON.parse(savedLearning); if(Array.isArray(memory)){atenaHistoryRef.current=memory.slice(-40);setLearningCount(Math.floor(atenaHistoryRef.current.length/2));} } catch (_) {} }
       } catch (_) {}
       if (alive) loadFeed();
     })();
@@ -181,9 +184,9 @@ export default function App() {
     setAtenaMessages(prev=>[...prev.slice(-18),{role:'user',text:question}]);
     try{ExpoSpeechRecognitionModule.stop();}catch(_){}
     try{
-      const systemMessage={role:'system',content:'Ești Atena, asistentul vocal personal al utilizatorului. Vorbești exclusiv în română, natural, direct și relevant pentru întrebarea exactă. Nu schimba subiectul și nu răspunde cu text fără legătură. Pentru analiza unui meci: identifică întâi meciul cerut, verifică online prin browser_search forma recentă, poziția în clasament, ultimele rezultate, absențele disponibile, confruntările directe și cotele reale dacă sunt publicate; apoi oferă o analiză clară, argumentată și o concluzie prudentă. Dacă lipsește numele meciului sau datele nu pot fi verificate, cere o singură clarificare sau spune exact ce nu ai putut verifica; nu inventa. Răspunsurile sunt pentru voce: folosește numai propoziții normale, fără Markdown, fără liste, fără tabele, fără bare verticale, fără cratime decorative, fără marcaje de citare și fără adrese web. Nu rosti simboluri sau formatare. Răspunde întâi la cerere, apoi explică pe scurt.'};
+      const systemMessage={role:'system',content:'Ești Atena, asistentul vocal personal al utilizatorului. Vorbești exclusiv în română, natural, direct și relevant pentru întrebarea exactă. Învață din conversațiile anterioare păstrate pe telefon: ține cont de preferințe, corecturi, formulări și lucruri deja stabilite; nu cere din nou informații pe care le ai în istoricul recent. Dacă utilizatorul corectează un răspuns sau o comandă, aplică acea corectură în răspunsurile următoare. Nu pretinde că ai modificat codul sau setările telefonului dacă nu ai executat efectiv acțiunea. Pentru o funcție nouă, o comandă necunoscută, o problemă tehnică sau o informație pe care nu o poți confirma, caută pe internet când este disponibil și explică pașii concreți; nu inventa. Nu schimba subiectul și nu răspunde cu text fără legătură. Pentru analiza unui meci: identifică întâi meciul cerut, verifică online prin browser_search forma recentă, poziția în clasament, ultimele rezultate, absențele disponibile, confruntările directe și cotele reale dacă sunt publicate; apoi oferă o analiză clară, argumentată și o concluzie prudentă. Dacă lipsește numele meciului sau datele nu pot fi verificate, cere o singură clarificare sau spune exact ce nu ai putut verifica; nu inventa. Răspunsurile sunt pentru voce: folosește numai propoziții normale, fără Markdown, fără liste, fără tabele, fără bare verticale, fără cratime decorative, fără marcaje de citare și fără adrese web. Nu rosti simboluri sau formatare. Răspunde întâi la cerere, apoi explică pe scurt.'};
       const recentHistory=atenaHistoryRef.current.slice(-12);
-      const needsWebSearch=/\b(azi|astăzi|acum|vreme|meteo|prognoz|temperatur|plou|ninso|știri|noutăț|actual|ultim|live|curs valutar|preț|program tv|trafic|rezultat|clasament|meci|fotbal|cotă|cote)\b/i.test(question);
+      const needsWebSearch=/\b(azi|astăzi|acum|vreme|meteo|prognoz|temperatur|plou|ninso|știri|noutăț|actual|ultim|live|curs valutar|preț|program tv|trafic|rezultat|clasament|meci|fotbal|cotă|cote|cum|caută|verifică|actualizează|adaugă|integrează|repară|nu merge|nu funcționează|nu știi|nu cunoști|ce este|ce poate|cum fac|cum repar|aplicație|android|whatsapp|youtube|telefon|setări|microfon|standby|blochează|deblochează|comandă)\b/i.test(question);
       const input=[systemMessage,...recentHistory,{role:'user',content:question}];
       if(needsWebSearch){
         input[input.length-1]={role:'user',content:'Caută pe internet și verifică informații actuale înainte să răspunzi la această întrebare. Dacă întrebarea este despre vreme, folosește locația Voluntari, Ilfov, România, dacă utilizatorul nu a precizat altă localitate. Întrebare: '+question};
@@ -207,7 +210,9 @@ export default function App() {
       if(!response.ok)throw new Error(data.error?.message||('Eroare Groq HTTP '+response.status));
       const answer=String(data.output_text||(data.output||[]).filter(item=>item.type==='message'&&item.role==='assistant').flatMap(item=>item.content||[]).filter(part=>part.type==='output_text'&&part.text).map(part=>part.text).join('\\n')||'').trim();
       if(!answer)throw new Error('Groq nu a returnat un răspuns text. Verifică limita API sau modelul disponibil.');
-      atenaHistoryRef.current=[...recentHistory,{role:'user',content:question},{role:'assistant',content:answer}].slice(-14);
+      const updatedLearning=[...atenaHistoryRef.current,{role:'user',content:question},{role:'assistant',content:answer}].slice(-40);
+      atenaHistoryRef.current=updatedLearning;
+      try { await AsyncStorage.setItem(LEARNING_STORE,JSON.stringify(updatedLearning)); setLearningCount(Math.floor(updatedLearning.length/2)); } catch (_) {}
       setAtenaMessages(prev=>[...prev.slice(-18),{role:'assistant',text:answer}]);
       setAtenaStatus('Răspuns primit de la Groq. Îți răspund vocal…');
       const spokenAnswer=answer.replace(/```[\s\S]*?```/g,' ').replace(/https?:\/\/\S+/g,' ').replace(/\[[0-9]+\]/g,' ').replace(/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/gm,' ').replace(/^\s{0,3}#{1,6}\s*/gm,'').replace(/^\s*[-*+]\s+/gm,'').replace(/^\s*\d+[.)]\s+/gm,'').replace(/\|/g,', ').replace(/[>*_`~]/g,'').replace(/\s*[-–—]{2,}\s*/g,' ').replace(/\s{2,}/g,' ').replace(/\s+([,.;:!?])/g,'$1').trim();
@@ -442,7 +447,8 @@ export default function App() {
         </Panel>:<Panel><Text style={s.body}>Selectează un meci din fila Meciuri. Aplicația va cere cotele furnizorului conectat, dacă există ID și acoperire.</Text></Panel>}
       </>}
       {tab==='atena'&&<>
-        <Panel style={s.hero}><Tag color={atenaActive?C.green:C.cyan}>ASISTENT VOCAL GROQ</Tag><Text style={s.heroTitle}>Vorbește cu Atena</Text><Text style={s.muted}>Conversație vocală în română, cu răspunsuri Groq și căutare web la întrebările actuale. Activează microfonul o singură dată; Atena ascultă, răspunde cu voce și reia ascultarea.</Text></Panel>
+        <Panel style={s.hero}><Tag color={atenaActive?C.green:C.cyan}>ASISTENT VOCAL GROQ</Tag><Text style={s.heroTitle}>Vorbește cu Atena</Text><Text style={s.muted}>Conversație vocală în română, cu răspunsuri Groq și căutare web pentru întrebări actuale, probleme tehnice și funcții noi. Atena păstrează local contextul conversațiilor pentru a ține cont de preferințele și corecturile tale.</Text></Panel>
+        <Panel><Tag color={C.purple}>ÎNVĂȚARE CONTINUĂ</Tag><Text style={s.body}>Memorie locală: {learningCount} conversații învățate. Atena folosește istoricul recent pentru a adapta răspunsurile și a nu repeta aceleași întrebări. Datele rămân pe telefon.</Text></Panel>
         <Panel>
           <Tag color={C.green}>CONECTARE GROQ · CHEIE API</Tag>
           <Text style={s.body}>Introdu aici cheia Groq (începe cu gsk_). Se salvează numai pe acest telefon.</Text>
