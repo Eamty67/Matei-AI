@@ -177,8 +177,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleBlock.addView(label("✨ MATEI AI", 25f, white, true))
         titleBlock.addView(label("🤖 PRIETENUL TĂU DIGITAL • GLUME ȘI TREABĂ 🎉", 9f, cyan, true))
-        header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
-        val settingsButton = actionButton("⚙ SETĂRI", lilac) { openMateiSettings() }
+        header.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))        val settingsButton = actionButton("⚙ SETĂRI", lilac) { openMateiSettings() }
         header.addView(settingsButton)
         header.addView(pill("● ONLINE", mint))
 
@@ -357,8 +356,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val density = resources.displayMetrics.density
-            view.setPadding(
-                (12 * density).toInt(),
+            view.setPadding(                (12 * density).toInt(),
                 (8 * density).toInt() + bars.top,
                 (12 * density).toInt(),
                 (8 * density).toInt() + bars.bottom
@@ -537,8 +535,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val n = normalizeMessageCommand(value)
         if (n.isBlank()) return false
         return n == "da" || n == "sigur" || n == "bine" || n == "acum" ||
-            n == "citeste" || n == "citesc" || n == "citeste acum" ||
-            n == "citesc acum" || n == "citeste l" || n == "citeste l acum" ||
+            n == "citeste" || n == "citesc" || n == "citeste acum" ||            n == "citesc acum" || n == "citeste l" || n == "citeste l acum" ||
             n == "citeste l te rog" || n == "da citeste" || n == "da citeste acum" ||
             n == "da citesc" || n == "citeste mesajul" || n == "citeste mesajele" ||
             n == "citeste mi mesajul" || n == "citeste l te rog acum" ||
@@ -635,7 +632,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun prepareConfirmedMessage(command: String): Boolean {
-        val raw = command.trim()
+        // Corectăm variantele frecvente produse de recunoașterea vocală pentru WhatsApp.
+        val raw = command.trim().replace(
+            Regex("(?i)\\b(?:o\\s*azap|uatsap|watsap|vatsap|what'?s\\s*app|whats\\s*app)\\b"),
+            "WhatsApp"
+        )
         // Cerem accesul la agendă ÎNAINTE de a încerca potrivirea numelui.
         // Păstrăm comanda și o reluăm automat după acordarea permisiunii.
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
@@ -717,8 +718,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     val number = cur.getString(pi) ?: continue
                     if (name.equals(recipient, true) || name.contains(recipient, true)) {
                         if (matches.none { it.second == number }) matches.add(name to number)
-                    }
-                }
+                    }                }
             }
         } catch (_: Exception) {}
         if (matches.isEmpty()) {
@@ -897,8 +897,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val no = isNegativeActionConfirmation(normalized)
         val yes = !no && (
             normalized in setOf(
-                "da", "ok", "okay", "sigur", "confirm", "confirma", "confirmat",
-                "trimite", "trimite mesajul", "trimite mesaj", "trimite acum",
+                "da", "ok", "okay", "sigur", "confirm", "confirma", "confirmat",                "trimite", "trimite mesajul", "trimite mesaj", "trimite acum",
                 "trimite mesajul acum", "da trimite", "da trimite mesajul",
                 "da confirma", "poti trimite", "poti sa trimiti", "poate trimite",
                 "executa", "continua", "mergi mai departe", "este in regula"
@@ -1054,8 +1053,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val hasYouTube = lower.contains("youtube") || lower.contains("you tube")
         val hasRouteIntent = listOf("cursă", "cursa", "traseu", "rută", "ruta", "navighează", "navigheaza", "du-mă", "du ma", "mergi la", "ajung la").any { lower.contains(it) }
         val hasNavigationApp = lower.contains("waze") || lower.contains("google maps") || lower.contains("maps")
-        val hasMessageIntent = (lower.contains("mesaj") && (lower.contains("trimite") || lower.contains("scrie") || lower.contains("expedia"))) ||
-            listOf("trimite pe whatsapp", "trimite pe messenger", "trimite pe facebook", "trimite pe tiktok", "trimite sms").any { lower.contains(it) }
+        val messageIntentText = lower.replace(
+            Regex("(?i)\\b(?:o\\s*azap|uatsap|watsap|vatsap|what'?s\\s*app|whats\\s*app)\\b"),
+            "whatsapp"
+        )
+        val hasMessageIntent = (messageIntentText.contains("mesaj") && (
+                messageIntentText.contains("trimite") || messageIntentText.contains("scrie") ||
+                    messageIntentText.contains("expedia") || messageIntentText.contains("spune-i") ||
+                    messageIntentText.contains("spune i")
+            )) ||
+            listOf("trimite pe whatsapp", "trimite pe messenger", "trimite pe facebook",
+                "trimite pe tiktok", "trimite sms").any { messageIntentText.contains(it) } ||
+            (messageIntentText.contains("whatsapp") &&
+                Regex("(?i)\\b(?:catre|către|lui|pe)\\b").containsMatchIn(messageIntentText))
         val hasCallIntent = Regex("(?i)\\b(?:sună|suna|sun\\s+o|apelează|apeleaza|formează|formeaza|dă un telefon|da un telefon)\\b").containsMatchIn(text)
         if (!actionCommand && !hasYouTube && !hasRouteIntent && !hasMessageIntent && !hasNavigationApp && !hasCallIntent) return false
 
@@ -1077,8 +1087,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 val youtubeIntent = Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.youtube")
                 if (youtubeIntent.resolveActivity(packageManager) != null) startActivity(youtubeIntent)
                 else startActivity(Intent(Intent.ACTION_VIEW, uri))
-                status.text = "Caut pe YouTube: $query"
-                return true
+                status.text = "Caut pe YouTube: $query"                return true
             }
 
             if (hasRouteIntent || (hasNavigationApp && (lower.contains("către") || lower.contains("catre") || lower.contains("spre") || lower.contains(" la ")))) {
@@ -1257,8 +1266,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 continuation.resume(best)
             }
         }
-        try {
-            providers.forEach { provider ->
+        try {            providers.forEach { provider ->
                 try { manager.requestSingleUpdate(provider, listener, Looper.getMainLooper()) } catch (_: Exception) {}
             }
             mainHandler.postDelayed(timeout, 12_000L)
@@ -1437,8 +1445,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         mainHandler.removeCallbacks(standbyRunnable)
         restartPending = false
-        standbyMode = true
-        prefs.edit().putBoolean("standby_mode", true).apply()
+        standbyMode = true        prefs.edit().putBoolean("standby_mode", true).apply()
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena»!"
         mainHandler.removeCallbacks(standbyFallbackRunnable)
@@ -1617,8 +1624,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         append("Tu: $prompt\n")
         logDiagnostic("AI: comanda a ajuns la Groq, nu a fost recunoscută ca acțiune locală: $prompt")
-        val needsWeb = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|live|scor|vreme|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele știri|actualitate|la minut|în timp real|in timp real|în direct|in direct|caută|cauta|verifică|verifica|pe internet|pe net|online|pe web|preț|pret|curs valutar|trafic|deschis acum|ultima oră|ultima ora)\\b").containsMatchIn(prompt)
-        status.text = if (needsWeb) "Verific informațiile actuale..." else "Matei pregătește răspunsul..."
+        val needsWeb = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|live|scor|vreme|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele știri|actualitate|la minut|în timp real|in timp real|în direct|in direct|caută|cauta|verifică|verifica|pe internet|pe net|online|pe web|preț|pret|curs valutar|trafic|deschis acum|ultima oră|ultima ora)\\b").containsMatchIn(prompt)        status.text = if (needsWeb) "Verific informațiile actuale..." else "Matei pregătește răspunsul..."
         requestBusy = true
         // Dialogul obișnuit folosește streaming; căutările web păstrează browser_search.
         scope.launch {
@@ -1797,8 +1803,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (text.isBlank()) {
             if (isFinal) tts?.playSilentUtterance(40, TextToSpeech.QUEUE_ADD, "matei_reply")
             return
-        }
-        val utteranceId = if (isFinal) "matei_reply" else "matei_stream_$index"
+        }        val utteranceId = if (isFinal) "matei_reply" else "matei_stream_$index"
         val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
         tts?.speak(text, queueMode, null, utteranceId)
     }
@@ -1977,8 +1982,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 ttsReady = true
             } else {
                 val result = tts?.setLanguage(Locale("ro", "RO"))
-                ttsReady = result != TextToSpeech.LANG_MISSING_DATA &&
-                    result != TextToSpeech.LANG_NOT_SUPPORTED
+                ttsReady = result != TextToSpeech.LANG_MISSING_DATA &&                    result != TextToSpeech.LANG_NOT_SUPPORTED
             }
             // Tonalitate naturală, fără coborârea artificială a vocii.
             tts?.setPitch(1.0f)
