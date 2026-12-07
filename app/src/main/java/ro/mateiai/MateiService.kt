@@ -240,12 +240,11 @@ class AtenaService : Service() {
             putExtra(EXTRA_SPOKEN, command)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
-        if (wake) {
-            showWakeNotification(wakeIntent)
-            updateNotification("Atena detectată. Matei revine la conversație.")
-        } else {
-            updateNotification("Comanda de citire a fost detectată.")
-        }
+        showWakeNotification(wakeIntent)
+        updateNotification(
+            if (read) "Comanda de citire a fost detectată. Deschid mesajul."
+            else "Atena detectată. Matei revine la conversație."
+        )
         try {
             startActivity(wakeIntent)
         } catch (_: Exception) {
@@ -290,8 +289,8 @@ class AtenaService : Service() {
         )
         val notification = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("Atena te-a auzit!")
-                .setContentText("Atinge pentru a redeschide Matei.")
+                .setContentTitle("Matei te-a auzit!")
+                .setContentText("Atinge pentru a continua conversația sau citirea mesajului.")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentIntent(pending)
                 .setFullScreenIntent(pending, true)
