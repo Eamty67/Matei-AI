@@ -216,49 +216,86 @@ class AtenaService : Service() {
         var speechStarted = false
         var silenceFrames = 0
         var speechFrames = 0
+        var consecutiveReadErrors = 0
         val silenceLimit = 45 // 900 ms
-        val minSpeechFrames = 12 // 240 ms
-        val maxSegmentSamples = SAMPLE_RATE * 10
+        val minSpeechFrames = 8 // 160 ms
+        val maxSegmentSamples = SAMPLE_RATE * 8
 
-        while (recording && standbyListening) {
-            val count = try { recorder.read(frame, 0, frame.size) } catch (_: Exception) { -1 }
-            if (count <= 0) {
-                if (count < 0) break
-                continue
-            }
-            val samples = FloatArray(count) { frame[it] / 32768.0f }
-            var sum = 0.0
-            for (sample in samples) sum += sample * sample
-            val rms = sqrt(sum / samples.size)
-            val voiced = rms >= 0.0095
+        try {
+            while (recording && standbyListening) {
+                val count = try {
+                    recorder.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING)
+                } catch (_: Exception) {
+                    AudioRecord.ERROR_INVALID_OPERATION
+                }
 
-            if (!speechStarted) {
-                if (voiced) {
-                    speechStarted = true
-                    speechFrames = 0
-                    silenceFrames = 0
-                    while (preRoll.isNotEmpty()) segment.addAll(preRoll.removeFirst().toList())
+                if (count <= 0) {
+                    consecutiveReadErrors++
+                    if (consecutiveReadErrors >= 25 || count == AudioRecord.ERROR_DEAD_OBJECT) break
+                    try { Thread.sleep(40) } catch (_: InterruptedException) { break }
+                    continue
+                }
+                consecutiveReadErrors = 0
+
+                val samples = FloatArray(count) { frame[it] / 32768.0f }
+                var sum = 0.0
+                for (sample in samples) sum += sample * sample
+                val rms = sqrt(sum / samples.size)
+                // Sensibilitate mai mare pentru vorbire normala la distanta de telefon.
+                val voiced = rms >= 0.0045
+
+                if (!speechStarted) {
+                    if (voiced) {
+                        speechStarted = true
+                        speechFrames = 0
+                        silenceFrames = 0
+                        while (preRoll.isNotEmpty()) segment.addAll(preRoll.removeFirst().toList())
+                        segment.addAll(samples.toList())
+                        speechFrames++
+                    } else {
+                        preRoll.addLast(samples)
+                        while (preRoll.size > 15) preRoll.removeFirst()
+                    }
+                } else {
                     segment.addAll(samples.toList())
                     speechFrames++
-                } else {
-                    preRoll.addLast(samples)
-                    while (preRoll.size > 12) preRoll.removeFirst()
-                }
-            } else {
-                segment.addAll(samples.toList())
-                speechFrames++
-                if (voiced) silenceFrames = 0 else silenceFrames++
-                if (silenceFrames >= silenceLimit || segment.size >= maxSegmentSamples) {
-                    if (speechFrames >= minSpeechFrames) {
-                        val clip = segment.toFloatArray()
-                        decodeExecutor?.execute { recognizeClip(clip) }
+                    if (voiced) silenceFrames = 0 else silenceFrames++
+                    if (silenceFrames >= silenceLimit || segment.size >= maxSegmentSamples) {
+                        if (speechFrames >= minSpeechFrames) {
+                            val clip = segment.toFloatArray()
+                            decodeExecutor?.execute { recognizeClip(clip) }
+                        }
+                        segment = ArrayList(SAMPLE_RATE)
+                        speechStarted = false
+                        silenceFrames = 0
+                        speechFrames = 0
+                        preRoll.clear()
                     }
-                    segment = ArrayList(SAMPLE_RATE)
-                    speechStarted = false
-                    silenceFrames = 0
-                    speechFrames = 0
-                    preRoll.clear()
                 }
+            }
+        } finally {
+            // Nu lăsăm serviciul blocat cu recording=true după ce Android închide AudioRecord.
+            recording = false
+            try { recorder.stop() } catch (_: Exception) {}
+            try { recorder.release() } catch (_: Exception) {}
+            if (audioRecord === recorder) audioRecord = null
+
+            // Dacă standby este încă activ, reconstruim captura fără repornirea manuală a aplicației.
+            if (standbyListening) {
+                handler.postDelayed({
+                    if (standbyListening && !recording && offlineRecognizer != null) {
+                        try {
+                            startContinuousMicrophone()
+                        } catch (e: Exception) {
+                            updateNotification("Repornez microfonul: ${e.message ?: "eroare audio"}.")
+                            handler.postDelayed({
+                                if (standbyListening && !recording && offlineRecognizer != null) {
+                                    try { startContinuousMicrophone() } catch (_: Exception) {}
+                                }
+                            }, 1800)
+                        }
+                    }
+                }, 700)
             }
         }
     }
