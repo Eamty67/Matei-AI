@@ -12,7 +12,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = providers.gradleProperty("versionCode").getOrElse("4").toInt()
-        versionName = "1.2"
+        versionName = "1.3"
     }
     signingConfigs {
         create("release") {
@@ -28,9 +28,6 @@ android {
     }
     buildTypes {
         getByName("debug") {
-            // Use the same private signing key as every future APK when configured.
-            // GitHub Actions refuses to build without this key, preventing random
-            // debug certificates from making updates impossible.
             if (!System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -42,6 +39,7 @@ android {
     }
 }
 dependencies {
+    implementation(files("libs/sherpa-onnx-2.0.3.aar"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
