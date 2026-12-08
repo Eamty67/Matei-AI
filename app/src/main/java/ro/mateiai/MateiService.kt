@@ -118,8 +118,9 @@ class AtenaService : Service() {
     private fun startRecognitionAttempt() {
         if (!standbyListening || listening) return
         try {
-            // Refolosim aceeași instanță SpeechRecognizer între rezultate.
-            // Recrearea la fiecare reluare producea cicluri dese de pornire/opriere și bipuri.
+            // Păstrăm aceeași instanță SpeechRecognizer și lărgim fereastra de tăcere:
+            // Android nu mai închide sesiunea după câteva secunde fără vorbire.
+            // Reluarea rămâne doar o plasă de siguranță pentru erori reale.
             if (recognizer == null) {
                 recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
                     sr.setRecognitionListener(object : RecognitionListener {
@@ -142,7 +143,7 @@ class AtenaService : Service() {
                             consecutiveErrors = 0
                             updateNotification("Modul offline nu este disponibil. Revin la recunoașterea online.")
                         }
-                        scheduleWakeRestart(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1200 else 700)
+                        scheduleWakeRestart(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1800 else 1500)
                     }
                     override fun onResults(results: Bundle?) {
                         listening = false
@@ -167,13 +168,13 @@ class AtenaService : Service() {
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOfflineWake)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 5000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 60000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 45000L)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             }
             recognizer?.startListening(speechIntent)
             handler.removeCallbacks(recognitionWatchdog)
-            handler.postDelayed(recognitionWatchdog, 90_000L)
+            handler.postDelayed(recognitionWatchdog, 600_000L)
         } catch (_: Exception) {
             listening = false
             scheduleWakeRestart(1200)
