@@ -7,15 +7,30 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
+import android.os.PowerManager
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.util.ArrayDeque
 import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.sqrt
 
 class AtenaService : Service() {
     companion object {
@@ -27,28 +42,24 @@ class AtenaService : Service() {
         const val EXTRA_SPOKEN = "spoken_text"
         private const val CHANNEL_ID = "matei_alive"
         private const val NOTIFICATION_ID = 17
+        private const val SAMPLE_RATE = 16000
+        private const val FRAME_SAMPLES = 320 // 20 ms
+        private const val MODEL_REPO = "https://huggingface.co/cristimihailax/parakeet-ro-110m-tdt-onnx/resolve/main/"
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private var recognizer: SpeechRecognizer? = null
-    private val recognitionRestart = Runnable {
-        if (standbyListening && !listening) startRecognitionAttempt()
-    }
-    private val recognitionWatchdog = Runnable {
-        // Supraveghere rară, doar pentru o sesiune realmente blocată.
-        // Nu distrugem recognizerul și nu repornim microfonul la fiecare câteva secunde.
-        if (standbyListening && listening) {
-            listening = false
-            try { recognizer?.cancel() } catch (_: Exception) {}
-            handler.removeCallbacks(recognitionRestart)
-            handler.postDelayed(recognitionRestart, 1500L)
-        }
-    }
-    private var listening = false
-    private var standbyListening = false
-    private var preferOfflineWake = false
-    private var consecutiveErrors = 0
-    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS)
+        .callTimeout(5, TimeUnit.MINUTES)
+        .build()
+    @Volatile private var standbyListening = false
+    @Volatile private var recording = false
+    private var audioRecord: AudioRecord? = null
+    private var captureThread: Thread? = null
+    private var decodeExecutor: ExecutorService? = null
+    @Volatile private var offlineRecognizer: OfflineRecognizer? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -59,7 +70,7 @@ class AtenaService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Matei AI", NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(CHANNEL_ID, "Matei AI", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val openIntent = Intent(this, MainActivity::class.java).apply {
@@ -69,25 +80,22 @@ class AtenaService : Service() {
             this, 17, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
         )
-        val notification: Notification = if (Build.VERSION.SDK_INT >= 26) {
+        val notification = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("Matei AI ascultă pentru «Atena»")
-                .setContentText("În standby, aștept cuvântul de activare.")
+                .setContentTitle("Matei AI • standby")
+                .setContentText("Pregătesc motorul vocal românesc.")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentIntent(pending)
-                .setOngoing(true).build()
+                .setContentIntent(pending).setOngoing(true).build()
         } else {
             @Suppress("DEPRECATION")
-            Notification.Builder(this).setContentTitle("Matei AI este activ")
-                .setContentText("Aștept comanda vocală.")
+            Notification.Builder(this).setContentTitle("Matei AI • standby")
+                .setContentText("Pregătesc motorul vocal românesc.")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentIntent(pending).setOngoing(true).build()
         }
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
+        } else startForeground(NOTIFICATION_ID, notification)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -106,78 +114,174 @@ class AtenaService : Service() {
 
     private fun startWakeWordListening() {
         if (standbyListening) return
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED ||
-            !SpeechRecognizer.isRecognitionAvailable(this)) {
-            updateNotification("Microfonul sau recunoașterea vocală nu este disponibilă.")
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            updateNotification("Lipsește permisiunea pentru microfon.")
             return
         }
         standbyListening = true
-        startRecognitionAttempt()
+        decodeExecutor = Executors.newSingleThreadExecutor()
+        updateNotification("Descarc/verific motorul vocal românesc (prima pornire poate dura).")
+        decodeExecutor?.execute {
+            try {
+                val dir = File(filesDir, "parakeet-ro-110m").apply { mkdirs() }
+                val encoder = downloadModelFile(dir, "encoder.int8.onnx")
+                val decoder = downloadModelFile(dir, "decoder.int8.onnx")
+                val joiner = downloadModelFile(dir, "joiner.int8.onnx")
+                val tokens = downloadModelFile(dir, "tokens.txt")
+                if (!standbyListening) return@execute
+                val model = OfflineModelConfig(
+                    transducer = OfflineTransducerModelConfig(
+                        encoder = encoder.absolutePath,
+                        decoder = decoder.absolutePath,
+                        joiner = joiner.absolutePath
+                    ),
+                    tokens = tokens.absolutePath,
+                    numThreads = 2,
+                    provider = "cpu",
+                    modelType = "nemo_transducer"
+                )
+                offlineRecognizer = OfflineRecognizer(
+                    config = OfflineRecognizerConfig(
+                        featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
+                        modelConfig = model,
+                        decodingMethod = "greedy_search"
+                    )
+                )
+                if (standbyListening) {
+                    updateNotification("Motor românesc activ. Ascult continuu «Atena».")
+                    startContinuousMicrophone()
+                }
+            } catch (e: Exception) {
+                updateNotification("Motorul vocal nu a pornit: ${e.message ?: "eroare la inițializare"}.")
+                stopWakeWordListening()
+            }
+        }
     }
 
-    private fun startRecognitionAttempt() {
-        if (!standbyListening || listening) return
-        try {
-            // Păstrăm aceeași instanță SpeechRecognizer și lărgim fereastra de tăcere:
-            // Android nu mai închide sesiunea după câteva secunde fără vorbire.
-            // Reluarea rămâne doar o plasă de siguranță pentru erori reale.
-            if (recognizer == null) {
-                recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
-                    sr.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { listening = true }
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() { listening = false }
-                    override fun onError(error: Int) {
-                        listening = false
-                        val languageUnavailable = error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
-                            error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
-                        consecutiveErrors++
-                        if (!preferOfflineWake && (languageUnavailable || consecutiveErrors >= 4)) {
-                            preferOfflineWake = true
-                            consecutiveErrors = 0
-                            updateNotification("Repornez recunoașterea vocală în modul offline.")
-                        } else if (preferOfflineWake && languageUnavailable) {
-                            preferOfflineWake = false
-                            consecutiveErrors = 0
-                            updateNotification("Modul offline nu este disponibil. Revin la recunoașterea online.")
-                        }
-                        scheduleWakeRestart(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1800 else 1500)
+    private fun downloadModelFile(dir: File, name: String): File {
+        val target = File(dir, name)
+        if (target.exists() && target.length() > 1024L) return target
+        val partial = File(dir, "$name.part")
+        partial.delete()
+        val request = Request.Builder().url(MODEL_REPO + name).build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("Descărcare $name: HTTP ${response.code}")
+            val body = response.body ?: error("Fișier gol: $name")
+            FileOutputStream(partial).use { output ->
+                body.byteStream().use { input -> input.copyTo(output) }
+                output.fd.sync()
+            }
+        }
+        if (partial.length() < 1024L) {
+            partial.delete()
+            error("Fișier invalid: $name")
+        }
+        if (!partial.renameTo(target)) {
+            partial.copyTo(target, overwrite = true)
+            partial.delete()
+        }
+        return target
+    }
+
+    private fun startContinuousMicrophone() {
+        if (!standbyListening || recording) return
+        val minBytes = AudioRecord.getMinBufferSize(
+            SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBytes <= 0) error("AudioRecord buffer invalid: $minBytes")
+        val recorder = AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(minBytes * 2, FRAME_SAMPLES * 2 * 8)
+        )
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            recorder.release()
+            error("Android nu a inițializat microfonul.")
+        }
+        audioRecord = recorder
+        recorder.startRecording()
+        recording = true
+        captureThread = Thread({ captureSpeechSegments(recorder) }, "MateiContinuousMic").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun captureSpeechSegments(recorder: AudioRecord) {
+        val frame = ShortArray(FRAME_SAMPLES)
+        val preRoll = ArrayDeque<FloatArray>()
+        var segment = ArrayList<Float>(SAMPLE_RATE * 2)
+        var speechStarted = false
+        var silenceFrames = 0
+        var speechFrames = 0
+        val silenceLimit = 45 // 900 ms
+        val minSpeechFrames = 12 // 240 ms
+        val maxSegmentSamples = SAMPLE_RATE * 10
+
+        while (recording && standbyListening) {
+            val count = try { recorder.read(frame, 0, frame.size) } catch (_: Exception) { -1 }
+            if (count <= 0) {
+                if (count < 0) break
+                continue
+            }
+            val samples = FloatArray(count) { frame[it] / 32768.0f }
+            var sum = 0.0
+            for (sample in samples) sum += sample * sample
+            val rms = sqrt(sum / samples.size)
+            val voiced = rms >= 0.0095
+
+            if (!speechStarted) {
+                if (voiced) {
+                    speechStarted = true
+                    speechFrames = 0
+                    silenceFrames = 0
+                    while (preRoll.isNotEmpty()) segment.addAll(preRoll.removeFirst().toList())
+                    segment.addAll(samples.toList())
+                    speechFrames++
+                } else {
+                    preRoll.addLast(samples)
+                    while (preRoll.size > 12) preRoll.removeFirst()
+                }
+            } else {
+                segment.addAll(samples.toList())
+                speechFrames++
+                if (voiced) silenceFrames = 0 else silenceFrames++
+                if (silenceFrames >= silenceLimit || segment.size >= maxSegmentSamples) {
+                    if (speechFrames >= minSpeechFrames) {
+                        val clip = segment.toFloatArray()
+                        decodeExecutor?.execute { recognizeClip(clip) }
                     }
-                    override fun onResults(results: Bundle?) {
-                        listening = false
-                        consecutiveErrors = 0
-                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?.firstOrNull().orEmpty().trim()
-                        handleStandbySpeech(spoken)
-                    }
-                    override fun onPartialResults(partialResults: Bundle?) {
-                        val spoken = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?.firstOrNull().orEmpty().trim()
-                        if (containsWakePhrase(spoken) || isReadChoice(spoken)) handleStandbySpeech(spoken)
-                    }
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                    })
+                    segment = ArrayList(SAMPLE_RATE)
+                    speechStarted = false
+                    silenceFrames = 0
+                    speechFrames = 0
+                    preRoll.clear()
                 }
             }
-            val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ro-RO")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ro-RO")
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOfflineWake)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 60000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 45000L)
-                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+        }
+    }
+
+    private fun recognizeClip(samples: FloatArray) {
+        if (!standbyListening) return
+        val recognizer = offlineRecognizer ?: return
+        var stream: com.k2fsa.sherpa.onnx.OfflineStream? = null
+        try {
+            stream = recognizer.createStream()
+            stream.acceptWaveform(samples, SAMPLE_RATE)
+            recognizer.decode(stream)
+            val spoken = recognizer.getResult(stream).text.trim()
+            if (spoken.isNotBlank()) {
+                val normalized = normalizeStandbySpeech(spoken)
+                if (containsWakePhrase(normalized) || isReadChoice(normalized)) {
+                    handler.post { handleStandbySpeech(spoken) }
+                }
             }
-            recognizer?.startListening(speechIntent)
-            handler.removeCallbacks(recognitionWatchdog)
-            handler.postDelayed(recognitionWatchdog, 600_000L)
         } catch (_: Exception) {
-            listening = false
-            scheduleWakeRestart(1200)
+            // O segmentare nereușită nu oprește captarea continuă a microfonului.
+        } finally {
+            try { stream?.release() } catch (_: Exception) {}
         }
     }
 
@@ -214,48 +318,32 @@ class AtenaService : Service() {
         if (later) {
             getSharedPreferences("atena_notifications", MODE_PRIVATE).edit()
                 .putBoolean("awaiting_read_choice", false).apply()
-            scheduleWakeRestart(250)
             return
         }
-        if (!wake && !read) {
-            scheduleWakeRestart(300)
-            return
-        }
+        if (!wake && !read) return
 
-        standbyListening = false
-        listening = false
-        handler.removeCallbacksAndMessages(null)
-        try { recognizer?.cancel() } catch (_: Exception) {}
-        try { recognizer?.destroy() } catch (_: Exception) {}
-        recognizer = null
+        stopWakeWordListening()
         getSharedPreferences("atena_private", MODE_PRIVATE).edit()
             .putBoolean("standby_mode", false).apply()
         acquireScreenWakeLock()
-
         val command = spoken.replace(
             Regex("(?i)\\b(?:atena|athena|a\\s+tena|a\\s+te\\s+na)\\b[,\\s.!?;:]*"),
             ""
         ).trim()
         val targetAction = if (read) ACTION_READ_NOTIFICATION else ACTION_WAKEWORD
-        // Persistăm comanda înainte de a cere Android să aducă ecranul în față.
-        // Dacă lansarea Activity este amânată de politica Android, MainActivity o
-        // recuperează la următoarea revenire în prim-plan, fără să piardă „Atena”.
         getSharedPreferences("atena_private", MODE_PRIVATE).edit()
             .putBoolean("standby_mode", false)
             .putString("pending_wake_action", targetAction)
             .putString("pending_wake_spoken", command)
             .putLong("pending_wake_at", System.currentTimeMillis())
             .apply()
-        val wakeIntent = Intent(this@AtenaService, MainActivity::class.java).apply {
+        val wakeIntent = Intent(this, MainActivity::class.java).apply {
             action = targetAction
             putExtra(EXTRA_SPOKEN, command)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         showWakeNotification(wakeIntent)
-        updateNotification(
-            if (read) "Comanda de citire a fost detectată. Deschid mesajul."
-            else "Atena detectată. Matei revine la conversație."
-        )
+        updateNotification(if (read) "Comanda de citire a fost detectată." else "Atena detectată. Matei revine la conversație.")
         try {
             startActivity(wakeIntent)
         } catch (_: Exception) {
@@ -263,29 +351,26 @@ class AtenaService : Service() {
         }
     }
 
-    private fun scheduleWakeRestart(delay: Long) {
-        if (!standbyListening) return
-        handler.removeCallbacks(recognitionRestart)
-        handler.removeCallbacks(recognitionWatchdog)
-        handler.postDelayed(recognitionRestart, delay)
-    }
-
     private fun stopWakeWordListening() {
         standbyListening = false
-        listening = false
-        handler.removeCallbacksAndMessages(null)
-        handler.removeCallbacks(recognitionWatchdog)
-        try { recognizer?.cancel() } catch (_: Exception) {}
-        try { recognizer?.destroy() } catch (_: Exception) {}
-        recognizer = null
+        recording = false
+        try { audioRecord?.stop() } catch (_: Exception) {}
+        try { audioRecord?.release() } catch (_: Exception) {}
+        audioRecord = null
+        try { captureThread?.join(500) } catch (_: Exception) {}
+        captureThread = null
+        decodeExecutor?.shutdownNow()
+        decodeExecutor = null
+        try { offlineRecognizer?.release() } catch (_: Exception) {}
+        offlineRecognizer = null
     }
 
     private fun acquireScreenWakeLock() {
         try {
-            val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+            val pm = getSystemService(POWER_SERVICE) as PowerManager
             if (wakeLock?.isHeld == true) wakeLock?.release()
             wakeLock = pm.newWakeLock(
-                android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
                 "MateiAI:WakeOnAtena"
             ).apply { acquire(8_000L) }
         } catch (_: Exception) {}
@@ -302,21 +387,14 @@ class AtenaService : Service() {
                 .setContentTitle("Matei te-a auzit!")
                 .setContentText("Atinge pentru a continua conversația sau citirea mesajului.")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setCategory(Notification.CATEGORY_CALL)
-                .setContentIntent(pending)
-                .setFullScreenIntent(pending, true)
-                .setAutoCancel(true)
-                .build()
+                .setCategory(Notification.CATEGORY_CALL).setContentIntent(pending)
+                .setFullScreenIntent(pending, true).setAutoCancel(true).build()
         } else {
             @Suppress("DEPRECATION")
-            Notification.Builder(this)
-                .setContentTitle("Atena te-a auzit!")
+            Notification.Builder(this).setContentTitle("Atena te-a auzit!")
                 .setContentText("Atinge pentru a redeschide Matei.")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentIntent(pending)
-                .setFullScreenIntent(pending, true)
-                .setAutoCancel(true)
-                .build()
+                .setContentIntent(pending).setFullScreenIntent(pending, true).setAutoCancel(true).build()
         }
         manager.notify(NOTIFICATION_ID + 1, notification)
     }
