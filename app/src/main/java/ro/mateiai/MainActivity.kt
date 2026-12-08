@@ -1432,6 +1432,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             normalized.contains("ia o pauza") ||
             normalized.contains("iau o pauza") ||
             normalized.contains("fa o pauza") ||
+            normalized == "gata pauza" ||
+            normalized.contains("gata pauza") ||
+            normalized.contains("modul de liniste") ||
+            normalized.contains("modul liniste") ||
+            normalized.contains("intra in liniste") ||
+            normalized.contains("treci in liniste") ||
             normalized.contains("gata pana aici") ||
             normalized == "pana aici" ||
             normalized.contains("opreste conversatia")
