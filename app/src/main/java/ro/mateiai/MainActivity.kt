@@ -1640,6 +1640,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         scope.launch {
             try {
                 val answer = if (needsWeb) {
+                    withContext(Dispatchers.IO) { callGroq(key, prompt) }.also { speakQueued(it) }
+                } else {
                     withContext(Dispatchers.IO) {
                         try {
                             callGroqStreaming(key, prompt) { chunk, index, isFinal ->
@@ -1651,7 +1653,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             runOnUiThread { speakQueued(recovered) }
                             recovered
                         }
-                    }
                     }
                 }
                 append("\nMatei: $answer\n\n")
