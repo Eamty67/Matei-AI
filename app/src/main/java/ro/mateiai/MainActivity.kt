@@ -1633,19 +1633,25 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         append("Tu: $prompt\n")
         logDiagnostic("AI: comanda a ajuns la Groq, nu a fost recunoscută ca acțiune locală: $prompt")
-        val needsWeb = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|live|scor|vreme|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele știri|actualitate|la minut|în timp real|in timp real|în direct|in direct|caută|cauta|verifică|verifica|pe internet|pe net|online|pe web|preț|pret|curs valutar|trafic|deschis acum|ultima oră|ultima ora)\\b").containsMatchIn(prompt)
+        val needsWeb = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|live|scor|vreme\\w*|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele știri|actualitate|la minut|în timp real|in timp real|în direct|in direct|caută|cauta|verifică|verifica|pe internet|pe net|online|pe web|preț|pret|curs valutar|trafic|deschis acum|ultima oră|ultima ora)\\b").containsMatchIn(prompt)
         status.text = if (needsWeb) "Verific informațiile actuale..." else "Matei pregătește răspunsul..."
         requestBusy = true
         // Dialogul obișnuit folosește streaming; căutările web păstrează browser_search.
         scope.launch {
             try {
                 val answer = if (needsWeb) {
-                    withContext(Dispatchers.IO) { callGroq(key, prompt) }.also { speakQueued(it) }
-                } else {
                     withContext(Dispatchers.IO) {
-                        callGroqStreaming(key, prompt) { chunk, index, isFinal ->
-                            runOnUiThread { speakStreamChunk(chunk, index, isFinal) }
+                        try {
+                            callGroqStreaming(key, prompt) { chunk, index, isFinal ->
+                                runOnUiThread { speakStreamChunk(chunk, index, isFinal) }
+                            }
+                        } catch (streamError: Exception) {
+                            runOnUiThread { status.text = "Fluxul vocal s-a întrerupt. Reiau răspunsul în mod sigur..." }
+                            val recovered = callGroqFallback(key, prompt)
+                            runOnUiThread { speakQueued(recovered) }
+                            recovered
                         }
+                    }
                     }
                 }
                 append("\nMatei: $answer\n\n")
@@ -1701,7 +1707,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     val detail = try {
                         JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty()
                     } catch (_: Exception) { "" }
-                    lastError = "Groq HTTP \${response.code}: \${if (detail.isNotBlank()) detail else raw.take(300)}"
+                    lastError = "Groq HTTP ${response.code}: ${if (detail.isNotBlank()) detail else raw.take(300)}"
                     val retryable = response.code == 429 || response.code in 500..599
                     if (retryable && modelIndex < models.lastIndex) {
                         runOnUiThread { status.text = "Reîncerc prin modelul alternativ..." }
@@ -1819,10 +1825,54 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tts?.speak(text, queueMode, null, utteranceId)
     }
 
+    // Recuperare non-streaming dacă Groq închide fluxul fără să trimită text.
+    private fun callGroqFallback(key: String, prompt: String): String {
+        val messages = JSONArray()
+        val systemPrompt = "Ești Matei, asistent vocal personal în limba română. Răspunde firesc, direct și concis. Folosește conversația recentă și preferințele utilizatorului. Nu inventa informații actuale."
+        messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
+        synchronized(history) { history.takeLast(20).forEach { messages.put(it) } }
+        messages.put(JSONObject().put("role", "user").put("content", prompt))
+        val models = listOf(model, "openai/gpt-oss-120b")
+        var lastError = "Groq nu a returnat un răspuns."
+        for ((index, selectedModel) in models.withIndex()) {
+            val body = JSONObject().put("model", selectedModel).put("messages", messages)
+                .put("temperature", 0.3).put("max_completion_tokens", 220)
+                .put("reasoning_effort", "low").put("stream", false)
+            val request = Request.Builder().url("https://api.groq.com/openai/v1/chat/completions")
+                .addHeader("Authorization", "Bearer " + key).addHeader("Content-Type", "application/json")
+                .post(body.toString().toRequestBody(jsonType)).build()
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val detail = try { JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty() } catch (_: Exception) { "" }
+                    lastError = "Groq HTTP " + response.code + ": " + (if (detail.isNotBlank()) detail else raw.take(300))
+                    if ((response.code == 429 || response.code in 500..599) && index < models.lastIndex) return@use
+                    throw IllegalStateException(lastError)
+                }
+                val answer = try {
+                    JSONObject(raw).optJSONArray("choices")?.optJSONObject(0)
+                        ?.optJSONObject("message")?.optString("content")?.trim().orEmpty()
+                } catch (_: Exception) { "" }
+                if (answer.isBlank()) {
+                    lastError = "Groq a returnat un răspuns gol."
+                    if (index < models.lastIndex) return@use
+                    throw IllegalStateException(lastError)
+                }
+                synchronized(history) {
+                    history.add(JSONObject().put("role", "user").put("content", prompt))
+                    history.add(JSONObject().put("role", "assistant").put("content", answer))
+                    while (history.size > 14) history.removeAt(0)
+                }
+                saveConversationHistory()
+                return answer
+            }
+        }
+        throw IllegalStateException(lastError)
+    }
     private fun callGroq(key: String, prompt: String): String {
         val messages = JSONArray()
-        val sportsQuestion = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|astăzi|azi|mâine|live|scor|atletico|real betis)\\b").containsMatchIn(prompt)
-        val webQuestion = Regex("(?i)\\b(vreme|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele|actualitate|actualizat|actual|actuale|actuală|acum|astăzi|azi|la minut|în timp real|in timp real|live|în direct|in direct|caută|cauta|verifică|verifica|internet|online|preț|pret|curs valutar|trafic|program|disponibilitate|deschis acum|ultima oră|ultima ora)\\b").containsMatchIn(prompt)
+        val sportsQuestion = Regex("(?i)\\b(fotbal|meci|meciuri|cota|cote|cotă|pariuri|pronostic|echipa|echipe|goluri|marcheaza|marchează|victorie|egal|live|scor|atletico|real betis|campionat|liga|champions league)\\b").containsMatchIn(prompt)
+        val webQuestion = Regex("(?i)\\b(vreme\\w*|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele|actualitate|actualizat|actual|actuale|actuală|acum|astăzi|azi|la minut|în timp real|in timp real|live|în direct|in direct|caută|cauta|verifică|verifica|internet|online|preț|pret|curs valutar|trafic|program|disponibilitate|deschis acum|ultima oră|ultima ora)\\b").containsMatchIn(prompt)
         val systemPrompt = buildString {
             append("Ești Matei, asistent AI personal. Răspunzi exclusiv în română, natural, direct și strict la întrebarea pusă. Nu schimba subiectul. Nu pretinde că ai căutat pe internet dacă nu ai folosit efectiv browser_search. Nu inventa informații, cote, rezultate, statistici sau surse. Dacă datele lipsesc sau sursele se contrazic, spune clar.")
             append(" Pentru răspuns vocal folosește propoziții scurte și clare, fără Markdown, tabele sau URL-uri. Începe cu răspunsul direct.")
