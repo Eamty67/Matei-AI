@@ -6,9 +6,14 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
+    "icon": "./assets/icon.svg",
     "android": {
       "package": "ro.eamty67.atenaai",
-      "versionCode": 1
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.svg",
+        "backgroundColor": "#170d42"
+      }
     },
     "plugins": [
       [
