@@ -88,7 +88,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
     private var pendingRouteDestination: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).writeTimeout(15, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).writeTimeout(20, TimeUnit.SECONDS).build()
     private val prefs by lazy { getSharedPreferences("atena_private", MODE_PRIVATE) }
     private val model = "openai/gpt-oss-20b"
     private val history = mutableListOf<JSONObject>()
@@ -1566,6 +1566,27 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 entries.joinToString(" | ") + "."
     }
 
+    // Răspuns la ultimul mesaj primit; trimiterea cere confirmare explicită.
+    private fun prepareReplyToLatestNotification(command: String): Boolean {
+        val match = Regex("(?is)\\b(?:raspunde(?:-i)?(?:\\s+la\\s+mesaj(?:ul)?(?:\\s+primit)?|\\s+la\\s+el|\\s+la\\s+ea)?|trimite\\s+un\\s+raspuns)\\s+cu(?:\\s+urmatorul\\s+mesaj)?\\s*:?\\s*(.+)$")
+            .find(command.trim()) ?: return false
+        val replyText = match.groupValues.getOrNull(1)?.trim()?.trimEnd('.')?.removePrefix("„")?.removeSuffix("”").orEmpty()
+        if (replyText.isBlank()) { speak("Spune-mi textul pe care vrei să îl trimit ca răspuns."); return true }
+        val notificationPrefs = getSharedPreferences("atena_notifications", MODE_PRIVATE)
+        val items = try { JSONArray(notificationPrefs.getString("pending", "[]")) } catch (_: Exception) { JSONArray() }
+        val item = items.optJSONObject(items.length() - 1)
+        if (item == null) { speak("Nu găsesc un mesaj primit la care să răspund. Aștept un mesaj nou sau spune-mi numele destinatarului."); return true }
+        val sender = item.optString("title").trim()
+        val sourcePackage = item.optString("package").trim()
+        if (sender.isBlank()) { speak("Nu pot identifica expeditorul mesajului. Spune-mi numele persoanei căreia vrei să îi răspunzi."); return true }
+        val app = when (sourcePackage) {
+            "com.whatsapp" -> "WhatsApp"
+            "com.google.android.apps.messaging" -> "SMS"
+            else -> { speak("Am primit mesajul din ${item.optString("app", "această aplicație")}, dar trimiterea automată a răspunsului nu este disponibilă pentru această aplicație. Nu am trimis nimic."); return true }
+        }
+        logDiagnostic("RĂSPUNS MESAJ: expeditorul $sender identificat în $app; cer confirmarea textului.")
+        return prepareConfirmedMessage("trimite pe $app către $sender: $replyText")
+    }
     private fun sendQuestion() {
         val prompt = question.text.toString().trim()
         val key = apiKey()
@@ -1615,6 +1636,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             readLatestPendingNotification()
             return
         }
+        if (prepareReplyToLatestNotification(prompt)) {
+            question.setText("")
+            append("Tu: $prompt\\n")
+            return
+        }
         if (normalized.contains("mai târziu") || normalized.contains("mai tarziu") || normalized.contains("amână") || normalized.contains("amana")) {
             question.setText("")
             val reply = "Bine. Nu citesc mesajul acum. L-am păstrat pentru mai târziu."
@@ -1642,18 +1668,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 val answer = if (needsWeb) {
                     withContext(Dispatchers.IO) { callGroq(key, prompt) }.also { speakQueued(it) }
                 } else {
-                    withContext(Dispatchers.IO) {
-                        try {
-                            callGroqStreaming(key, prompt) { chunk, index, isFinal ->
-                                runOnUiThread { speakStreamChunk(chunk, index, isFinal) }
-                            }
-                        } catch (streamError: Exception) {
-                            runOnUiThread { status.text = "Fluxul vocal s-a întrerupt. Reiau răspunsul în mod sigur..." }
-                            val recovered = callGroqFallback(key, prompt)
-                            runOnUiThread { speakQueued(recovered) }
-                            recovered
-                        }
-                    }
+                    // Dialogul normal folosește răspuns JSON complet, nu flux SSE fragil.
+                    withContext(Dispatchers.IO) { callGroqFallback(key, prompt) }.also { speakQueued(it) }
                 }
                 append("\nMatei: $answer\n\n")
                 status.text = if (needsWeb) "Răspuns verificat • căutare web" else "Matei este gata. Poți continua dialogul."
@@ -1829,7 +1845,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     // Recuperare non-streaming dacă Groq închide fluxul fără să trimită text.
     private fun callGroqFallback(key: String, prompt: String): String {
         val messages = JSONArray()
-        val systemPrompt = "Ești Matei, asistent vocal personal în limba română. Răspunde firesc, direct și concis. Folosește conversația recentă și preferințele utilizatorului. Nu inventa informații actuale."
+        val systemPrompt = "Ești Atena, asistentul AI personal al utilizatorului. Vorbești exclusiv în limba română, natural și cald, ca într-o conversație cu un om. Răspunde complet și detaliat la ceea ce te întreabă, explică pașii și motivele când sunt utile și păstrează contextul întrebărilor anterioare. Nu te limita la 1-3 propoziții dacă utilizatorul cere detalii. Nu repeta întrebarea și nu încheia fiecare răspuns cu formule inutile. Dacă utilizatorul continuă subiectul, leagă răspunsul de discuția anterioară. Nu inventa informații actuale și spune clar când nu știi." + learnedCommunicationStyle()
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
         synchronized(history) { history.takeLast(20).forEach { messages.put(it) } }
         messages.put(JSONObject().put("role", "user").put("content", prompt))
@@ -1837,7 +1853,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         var lastError = "Groq nu a returnat un răspuns."
         for ((index, selectedModel) in models.withIndex()) {
             val body = JSONObject().put("model", selectedModel).put("messages", messages)
-                .put("temperature", 0.3).put("max_completion_tokens", 220)
+                .put("temperature", 0.45).put("max_completion_tokens", 900)
                 .put("reasoning_effort", "low").put("stream", false)
             val request = Request.Builder().url("https://api.groq.com/openai/v1/chat/completions")
                 .addHeader("Authorization", "Bearer " + key).addHeader("Content-Type", "application/json")
