@@ -1338,7 +1338,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun startDictation() {
-        if (!conversationActive || standbyMode || requestBusy) return
+        if (!conversationActive || standbyMode) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             status.text = "Recunoașterea vocală română nu este disponibilă pe telefon."
             return
@@ -1353,7 +1353,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         }
                         override fun onBeginningOfSpeech() {
                             if (!standbyMode) mainHandler.removeCallbacks(standbyRunnable)
-                            status.text = if (standbyMode) "Verific comanda de reactivare…" else "TE ASCULT…"
+                            // Barge-in: vocea utilizatorului are prioritate absolută față de TTS.
+                            if (!standbyMode && tts?.isSpeaking == true) {
+                                try { tts?.stop() } catch (_: Exception) {}
+                                status.text = "Te-am auzit. Am oprit răspunsul și te ascult…"
+                            } else {
+                                status.text = if (standbyMode) "Verific comanda de reactivare…" else "TE ASCULT…"
+                            }
                         }
                         override fun onRmsChanged(rmsdB: Float) {}
                         override fun onBufferReceived(buffer: ByteArray?) {}
@@ -1392,7 +1398,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                                 scheduleListeningRestart(350)
                             }
                         }
-                        override fun onPartialResults(partialResults: Bundle?) {}
+                        override fun onPartialResults(partialResults: Bundle?) {
+                            if (standbyMode || !conversationActive) return
+                            val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                            if (partial.isNotBlank() && tts?.isSpeaking == true) {
+                                try { tts?.stop() } catch (_: Exception) {}
+                                status.text = "Te ascult. Răspunsul vocal a fost întrerupt."
+                            }
+                        }
                         override fun onEvent(eventType: Int, params: Bundle?) {}
                     })
                 }
@@ -1668,14 +1681,21 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         scope.launch {
             try {
                 val answer = if (needsWeb) {
-                    withContext(Dispatchers.IO) { callGroq(key, prompt) }.also { speakQueued(it) }
+                    withContext(Dispatchers.IO) { callGroq(key, prompt) }
                 } else {
-                    // Dialogul normal folosește răspuns JSON complet, nu flux SSE fragil.
-                    withContext(Dispatchers.IO) { callGroqFallback(key, prompt) }.also { speakQueued(it) }
+                    // Dialogul normal folosește răspuns JSON complet, nu SSE fragil.
+                    withContext(Dispatchers.IO) { callGroqFallback(key, prompt) }
                 }
                 append("\nMatei: $answer\n\n")
-                status.text = if (needsWeb) "Răspuns verificat • căutare web" else "Matei este gata. Poți continua dialogul."
                 requestBusy = false
+                status.text = if (needsWeb) "Răspuns verificat • poți interveni vocal oricând" else "Atena vorbește. Întrerupe-mă oricând."
+                if (voiceOutputEnabled && ttsReady) {
+                    speakQueued(answer)
+                    // Microfonul rămâne activ în timpul redării pentru întrerupere vocală.
+                    scheduleListeningRestart(180)
+                } else {
+                    scheduleListeningRestart(180)
+                }
             } catch (e: Exception) {
                 requestBusy = false
                 status.text = "Eroare conexiune: " + (e.message ?: "necunoscută")
