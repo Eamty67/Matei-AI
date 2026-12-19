@@ -1568,8 +1568,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     // Răspuns la ultimul mesaj primit; trimiterea cere confirmare explicită.
     private fun prepareReplyToLatestNotification(command: String): Boolean {
-        val match = Regex("(?is)\\b(?:raspunde(?:-i)?(?:\\s+la\\s+mesaj(?:ul)?(?:\\s+primit)?|\\s+la\\s+el|\\s+la\\s+ea)?|trimite\\s+un\\s+raspuns)\\s+cu(?:\\s+urmatorul\\s+mesaj)?\\s*:?\\s*(.+)$")
-            .find(command.trim()) ?: return false
+        val normalized = normalizeMessageCommand(command)
+        val isReplyRequest = (normalized.startsWith("raspunde") && (normalized.contains("mesaj") || normalized.contains(" la el") || normalized.contains(" la ea"))) || normalized.startsWith("trimite un raspuns")
+        if (!isReplyRequest || !normalized.contains(" cu ")) return false
+        val match = Regex("(?is)\\bcu(?:\\s+următorul\\s+mesaj)?\\s*:?\\s*(.+)$").find(command.trim()) ?: return false
         val replyText = match.groupValues.getOrNull(1)?.trim()?.trimEnd('.')?.removePrefix("„")?.removeSuffix("”").orEmpty()
         if (replyText.isBlank()) { speak("Spune-mi textul pe care vrei să îl trimit ca răspuns."); return true }
         val notificationPrefs = getSharedPreferences("atena_notifications", MODE_PRIVATE)
