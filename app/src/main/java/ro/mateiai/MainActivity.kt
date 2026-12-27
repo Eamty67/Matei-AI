@@ -2096,7 +2096,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena» sau «Athena»!"
                         startStandbyWakeService()
                     } else if (utteranceId == "matei_reply" && conversationActive) runOnUiThread {
-                        enterStandbyNow()
+                        // După răspuns rămânem în conversație; standby doar după inactivitate.
+                        resetStandbyTimer()
+                        scheduleListeningRestart(350)
                     }
                 }
                 override fun onStop(utteranceId: String?, interrupted: Boolean) {
