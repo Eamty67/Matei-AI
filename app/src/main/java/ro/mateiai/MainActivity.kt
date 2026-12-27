@@ -65,7 +65,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             if (!conversationActive || standbyMode) return
             if (requestBusy) {
                 // Nu pierdem trecerea în standby dacă un răspuns încă se procesează.
-                mainHandler.postDelayed(this, 2_000L)
+                mainHandler.postDelayed(this, 5_000L)
                 return
             }
             enterStandbyNow()
@@ -1493,7 +1493,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun resetStandbyTimer() {
         mainHandler.removeCallbacks(standbyRunnable)
-        if (conversationActive && !standbyMode) mainHandler.postDelayed(standbyRunnable, 30_000L)
+        if (conversationActive && !standbyMode) mainHandler.postDelayed(standbyRunnable, 120_000L)
     }
 
     private fun scheduleListeningRestart(delayMs: Long) {
