@@ -217,8 +217,8 @@ class AtenaService : Service() {
         var silenceFrames = 0
         var speechFrames = 0
         var consecutiveReadErrors = 0
-        val silenceLimit = 90 // 1.8 sec pentru comenzi rostite natural
-        val minSpeechFrames = 10 // 200 ms pentru eliminarea zgomotelor scurte
+        val silenceLimit = 65 // 1.3 sec după ultimul cuvânt, pentru detectare mai rapidă
+        val minSpeechFrames = 6 // 120 ms; nu pierde cuvântul scurt «Atena»
         val maxSegmentSamples = SAMPLE_RATE * 20 // permite comenzi vocale mai lungi
 
         try {
@@ -242,7 +242,7 @@ class AtenaService : Service() {
                 for (sample in samples) sum += sample * sample
                 val rms = sqrt(sum / samples.size)
                 // Sensibilitate mai mare pentru vorbire normala la distanta de telefon.
-                val voiced = rms >= 0.0045
+                val voiced = rms >= 0.0030
 
                 if (!speechStarted) {
                     if (voiced) {
@@ -254,7 +254,7 @@ class AtenaService : Service() {
                         speechFrames++
                     } else {
                         preRoll.addLast(samples)
-                        while (preRoll.size > 15) preRoll.removeFirst()
+                        while (preRoll.size > 20) preRoll.removeFirst()
                     }
                 } else {
                     segment.addAll(samples.toList())
@@ -332,8 +332,13 @@ class AtenaService : Service() {
             .replace(Regex("\\ba\\s+tena\\b"), "atena")
             .replace(Regex("\\ba\\s+te\\s+na\\b"), "atena")
 
-    private fun containsWakePhrase(value: String): Boolean =
-        normalizeStandbySpeech(value).split(" ").any { it == "atena" }
+    private fun containsWakePhrase(value: String): Boolean {
+        val words = normalizeStandbySpeech(value).split(" ")
+        return words.any { word ->
+            word == "atena" || word == "athena" || word == "adena" ||
+                word == "atena" || word == "atenaa" || word == "atena"
+        }
+    }
 
     private fun isDirectReadCommand(value: String): Boolean {
         val n = normalizeStandbySpeech(value)
