@@ -1322,10 +1322,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             pendingStartAfterPermission = false
             val audioGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             if (audioGranted) {
-                // Continuă automat pornirea după ce utilizatorul aprobă microfonul.
+                // După permisiune pornim direct în standby, fără dictare continuă.
                 mainHandler.postDelayed({
                     if (!conversationActive) toggleConversation()
-                    else startDictation()
+                    else enterStandbyNow()
                 }, 350)
             } else {
                 conversationActive = false
@@ -1368,10 +1368,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             status.text = "Am auzit. Pregătesc răspunsul…"
                         }
                         override fun onError(error: Int) {
-                            if (conversationActive && !requestBusy) {
-                                // Erorile de recunoaștere nu sunt activitate vocală.
-                                // Păstrăm cronometrul de standby de 20 de secunde.
-                                scheduleListeningRestart(650)
+                            if (conversationActive && !requestBusy && !standbyMode) {
+                                enterStandbyNow()
                             }
                         }
                         override fun onResults(results: Bundle?) {
@@ -1394,8 +1392,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                                 question.setText(spoken)
                                 if (isStandbyCommand(spoken)) enterStandbyNow() else sendQuestion()
                             } else if (conversationActive && !requestBusy) {
-                                resetStandbyTimer()
-                                scheduleListeningRestart(350)
+                                enterStandbyNow()
                             }
                         }
                         override fun onPartialResults(partialResults: Bundle?) {
@@ -1534,16 +1531,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         pendingStartAfterPermission = false
         conversationActive = true
-        standbyMode = false
-        prefs.edit().putBoolean("conversation_active", true).putBoolean("standby_mode", false).apply()
-        resetStandbyTimer()
+        standbyMode = true
+        prefs.edit().putBoolean("conversation_active", true).putBoolean("standby_mode", true).apply()
+        mainHandler.removeCallbacks(standbyRunnable)
         listenButton.text = "🎙"
-        listenButton.contentDescription = "Oprește conversația"
+        listenButton.contentDescription = "Oprește Matei"
         listenButton.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF7888.toInt()) }
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        status.text = "Matei este activ. Vorbește natural."
-        try { ContextCompat.startForegroundService(this, Intent(this, AtenaService::class.java).setAction(AtenaService.ACTION_ACTIVE)) } catch (_: Exception) {}
-        startDictation()
+        status.text = "😴 AȘTEPTARE • Aștept «Atena»."
+        try { ContextCompat.startForegroundService(this, Intent(this, AtenaService::class.java).setAction(AtenaService.ACTION_STANDBY)) } catch (_: Exception) {}
     }
 
     // Învățare locală, fără apel AI suplimentar: reține numai preferințe formulate explicit.
@@ -2100,8 +2096,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena» sau «Athena»!"
                         startStandbyWakeService()
                     } else if (utteranceId == "matei_reply" && conversationActive) runOnUiThread {
-                        resetStandbyTimer()
-                        scheduleListeningRestart(350)
+                        enterStandbyNow()
                     }
                 }
                 override fun onStop(utteranceId: String?, interrupted: Boolean) {
@@ -2120,8 +2115,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena» sau «Athena»!"
                             startStandbyWakeService()
                         } else {
-                            resetStandbyTimer()
-                            scheduleListeningRestart(350)
+                            enterStandbyNow()
                         }
                     }
                 }
@@ -2163,8 +2157,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 question.setText(command)
                 sendQuestion()
             } else {
-                speak("Sunt aici. Te ascult.")
-                if (!voiceOutputEnabled) scheduleListeningRestart(250)
+                speak("Sunt aici. Spune comanda.")
+                if (!voiceOutputEnabled) startDictation()
             }
         }
         resetStandbyTimer()
