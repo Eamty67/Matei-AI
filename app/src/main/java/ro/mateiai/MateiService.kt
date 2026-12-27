@@ -336,7 +336,7 @@ class AtenaService : Service() {
         val words = normalizeStandbySpeech(value).split(" ")
         return words.any { word ->
             word == "atena" || word == "athena" || word == "adena" ||
-                word == "atena" || word == "atenaa" || word == "atena"
+                word.startsWith("aten") || word == "atenaa"
         }
     }
 
