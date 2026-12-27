@@ -217,9 +217,9 @@ class AtenaService : Service() {
         var silenceFrames = 0
         var speechFrames = 0
         var consecutiveReadErrors = 0
-        val silenceLimit = 45 // 900 ms
-        val minSpeechFrames = 8 // 160 ms
-        val maxSegmentSamples = SAMPLE_RATE * 8
+        val silenceLimit = 90 // 1.8 sec pentru comenzi rostite natural
+        val minSpeechFrames = 10 // 200 ms pentru eliminarea zgomotelor scurte
+        val maxSegmentSamples = SAMPLE_RATE * 20 // permite comenzi vocale mai lungi
 
         try {
             while (recording && standbyListening) {
@@ -311,7 +311,7 @@ class AtenaService : Service() {
             val spoken = recognizer.getResult(stream).text.trim()
             if (spoken.isNotBlank()) {
                 val normalized = normalizeStandbySpeech(spoken)
-                if (containsWakePhrase(normalized) || isReadChoice(normalized)) {
+                if (containsWakePhrase(normalized) || isReadChoice(normalized) || isDirectReadCommand(normalized)) {
                     handler.post { handleStandbySpeech(spoken) }
                 }
             }
@@ -335,6 +335,14 @@ class AtenaService : Service() {
     private fun containsWakePhrase(value: String): Boolean =
         normalizeStandbySpeech(value).split(" ").any { it == "atena" }
 
+    private fun isDirectReadCommand(value: String): Boolean {
+        val n = normalizeStandbySpeech(value)
+        return n.contains("citeste mesajele") || n.contains("citeste mesajul") ||
+            n.contains("citeste notificarile") || n.contains("citeste notificarea") ||
+            n.contains("citeste sms") || n.contains("citeste whatsapp") ||
+            n.contains("citeste ultimele mesaje") || n.contains("citeste mesajele noi")
+    }
+
     private fun isReadChoice(value: String): Boolean {
         val n = normalizeStandbySpeech(value)
         val waiting = getSharedPreferences("atena_notifications", MODE_PRIVATE)
@@ -349,7 +357,7 @@ class AtenaService : Service() {
         if (!standbyListening) return
         val normalized = normalizeStandbySpeech(spoken)
         val wake = containsWakePhrase(spoken)
-        val read = isReadChoice(spoken)
+        val read = isReadChoice(spoken) || isDirectReadCommand(normalized)
         val later = normalized.contains("mai tarziu") || normalized.contains("nu acum") ||
             normalized == "mai tarziu"
         if (later) {
