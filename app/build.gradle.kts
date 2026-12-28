@@ -40,7 +40,9 @@ android {
 }
 dependencies {
     implementation("com.github.k2-fsa:sherpa-onnx:v2.0.3") {
-        exclude(group = "com.github.k2-fsa", module = "sherpa-onnx-jvm")
+        // The JVM artifact uses this full Maven group; excluding the shorter group
+        // leaves duplicate classes alongside the Android runtime AAR.
+        exclude(group = "com.github.k2-fsa.sherpa-onnx", module = "sherpa-onnx-jvm")
     }
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
