@@ -217,7 +217,7 @@ class AtenaService : Service() {
         var silenceFrames = 0
         var speechFrames = 0
         var consecutiveReadErrors = 0
-        val silenceLimit = 65 // 1.3 sec după ultimul cuvânt, pentru detectare mai rapidă
+        val silenceLimit = 20 // 400 ms: trimite rapid «Atena» la recunoaștere, fără pauza veche de 1,3 secunde
         val minSpeechFrames = 6 // 120 ms; nu pierde cuvântul scurt «Atena»
         val maxSegmentSamples = SAMPLE_RATE * 20 // permite comenzi vocale mai lungi
 
