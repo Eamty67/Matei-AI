@@ -63,9 +63,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val standbyRunnable: Runnable = object : Runnable {
         override fun run() {
             if (!conversationActive || standbyMode) return
-            if (requestBusy) {
-                // Nu pierdem trecerea în standby dacă un răspuns încă se procesează.
-                mainHandler.postDelayed(this, 5_000L)
+            if (requestBusy || tts?.isSpeaking == true) {
+                // Nu intrăm în standby cât timp Matei încă formulează sau rostește răspunsul.
+                mainHandler.postDelayed(this, 2_000L)
                 return
             }
             enterStandbyNow()
@@ -1368,8 +1368,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             status.text = "Am auzit. Pregătesc răspunsul…"
                         }
                         override fun onError(error: Int) {
+                            // Erorile/intermitențele SpeechRecognizer NU înseamnă comandă de standby.
                             if (conversationActive && !requestBusy && !standbyMode) {
-                                enterStandbyNow()
+                                logDiagnostic("RECUNOAȘTERE: eroare $error; reiau ascultarea fără standby.")
+                                resetStandbyTimer()
+                                scheduleListeningRestart(500)
                             }
                         }
                         override fun onResults(results: Bundle?) {
@@ -1392,7 +1395,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                                 question.setText(spoken)
                                 if (isStandbyCommand(spoken)) enterStandbyNow() else sendQuestion()
                             } else if (conversationActive && !requestBusy) {
-                                enterStandbyNow()
+                                // Rezultat gol = lipsă de recunoaștere, nu cerere de standby.
+                                resetStandbyTimer()
+                                scheduleListeningRestart(400)
                             }
                         }
                         override fun onPartialResults(partialResults: Bundle?) {
@@ -1456,10 +1461,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun enterStandbyNow() {
         if (!conversationActive || standbyMode) return
-        if (requestBusy) {
+        if (requestBusy || tts?.isSpeaking == true) {
             mainHandler.removeCallbacks(standbyRunnable)
             mainHandler.postDelayed(standbyRunnable, 2_000L)
-            status.text = "Standby imediat după terminarea răspunsului."
+            status.text = "Termin răspunsul; rămân activ."
             return
         }
         mainHandler.removeCallbacks(standbyRunnable)
@@ -2118,7 +2123,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena» sau «Athena»!"
                             startStandbyWakeService()
                         } else {
-                            enterStandbyNow()
+                            // O eroare TTS la un răspuns nu trebuie să bage conversația în standby.
+                            resetStandbyTimer()
+                            scheduleListeningRestart(500)
                         }
                     }
                 }
