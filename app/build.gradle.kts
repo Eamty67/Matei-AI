@@ -39,7 +39,9 @@ android {
     }
 }
 dependencies {
-    implementation("com.github.k2-fsa:sherpa-onnx:v2.0.3")
+    implementation("com.github.k2-fsa:sherpa-onnx:v2.0.3") {
+        exclude(group = "com.github.k2-fsa", module = "sherpa-onnx-jvm")
+    }
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
