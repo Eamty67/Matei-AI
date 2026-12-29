@@ -1685,19 +1685,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 val answer = if (needsWeb) {
                     withContext(Dispatchers.IO) { callGroq(key, prompt) }
                 } else {
-                    // Dialogul normal folosește răspuns JSON complet, nu SSE fragil.
-                    withContext(Dispatchers.IO) { callGroqFallback(key, prompt) }
+                    // Dialogul obișnuit folosește SSE: prima propoziție ajunge la voce
+                    // înainte ca modelul să termine întregul răspuns.
+                    withContext(Dispatchers.IO) {
+                        callGroqStreaming(key, prompt) { chunk, index, isFinal ->
+                            runOnUiThread { speakStreamChunk(chunk, index, isFinal) }
+                        }
+                    }
                 }
-                append("\nMatei: $answer\n\n")
+                append("\nAtena: $answer\n\n")
                 requestBusy = false
                 status.text = if (needsWeb) "Răspuns verificat • poți interveni vocal oricând" else "Atena vorbește. Întrerupe-mă oricând."
-                if (voiceOutputEnabled && ttsReady) {
-                    speakQueued(answer)
-                    // Microfonul rămâne activ în timpul redării pentru întrerupere vocală.
-                    scheduleListeningRestart(180)
-                } else {
-                    scheduleListeningRestart(180)
-                }
+                // Pornim recunoașterea imediat după generare; ea rămâne activă în timp
+                // ce TTS rostește coada, astfel încât utilizatorul să poată întrerupe.
+                scheduleListeningRestart(180)
             } catch (e: Exception) {
                 requestBusy = false
                 status.text = "Eroare conexiune: " + (e.message ?: "necunoscută")
