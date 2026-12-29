@@ -1682,23 +1682,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         // Dialogul obișnuit folosește streaming; căutările web păstrează browser_search.
         scope.launch {
             try {
+                // Folosim răspunsul complet înainte de redarea vocală. Fluxul SSE
+                // pornea microfonul înainte ca TTS să termine și tăia răspunsurile.
                 val answer = if (needsWeb) {
                     withContext(Dispatchers.IO) { callGroq(key, prompt) }
                 } else {
-                    // Dialogul obișnuit folosește SSE: prima propoziție ajunge la voce
-                    // înainte ca modelul să termine întregul răspuns.
-                    withContext(Dispatchers.IO) {
-                        callGroqStreaming(key, prompt) { chunk, index, isFinal ->
-                            runOnUiThread { speakStreamChunk(chunk, index, isFinal) }
-                        }
-                    }
+                    withContext(Dispatchers.IO) { callGroqFallback(key, prompt) }
                 }
                 append("\nAtena: $answer\n\n")
                 requestBusy = false
-                status.text = if (needsWeb) "Răspuns verificat • poți interveni vocal oricând" else "Atena vorbește. Întrerupe-mă oricând."
-                // Pornim recunoașterea imediat după generare; ea rămâne activă în timp
-                // ce TTS rostește coada, astfel încât utilizatorul să poată întrerupe.
-                scheduleListeningRestart(180)
+                status.text = if (needsWeb) "Răspuns verificat" else "Atena răspunde..."
+                if (voiceOutputEnabled && ttsReady) {
+                    // Microfonul rămâne oprit până când TextToSpeech confirmă
+                    // terminarea întregului răspuns; onDone repornește ascultarea.
+                    speakQueued(answer)
+                } else {
+                    scheduleListeningRestart(350)
+                }
             } catch (e: Exception) {
                 requestBusy = false
                 status.text = "Eroare conexiune: " + (e.message ?: "necunoscută")
