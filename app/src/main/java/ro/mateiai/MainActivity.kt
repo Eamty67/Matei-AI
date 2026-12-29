@@ -1870,7 +1870,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     // Recuperare non-streaming dacă Groq închide fluxul fără să trimită text.
     private fun callGroqFallback(key: String, prompt: String): String {
         val messages = JSONArray()
-        val systemPrompt = "Ești Atena, asistentul AI personal al utilizatorului. Vorbești exclusiv în limba română, natural și cald, ca într-o conversație cu un om. Răspunde complet și detaliat la ceea ce te întreabă, explică pașii și motivele când sunt utile și păstrează contextul întrebărilor anterioare. Nu te limita la 1-3 propoziții dacă utilizatorul cere detalii. Nu repeta întrebarea și nu încheia fiecare răspuns cu formule inutile. Dacă utilizatorul continuă subiectul, leagă răspunsul de discuția anterioară. Nu inventa informații actuale și spune clar când nu știi." + learnedCommunicationStyle()
+        val systemPrompt = "Ești Atena, asistentul AI personal al utilizatorului. Vorbești exclusiv în limba română, natural și cald, ca într-un dialog. Pentru conversația vocală răspunde concis, de regulă în 2-4 propoziții, apoi așteaptă replica utilizatorului. Nu produce Markdown, titluri cu diez, liste cu liniuțe, asteriscuri, simboluri decorative sau URL-uri; formulează text simplu, ușor de rostit. Oferă detalii numai când utilizatorul le cere. Păstrează contextul, nu repeta întrebarea și nu inventa informații." + learnedCommunicationStyle()
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
         synchronized(history) { history.takeLast(20).forEach { messages.put(it) } }
         messages.put(JSONObject().put("role", "user").put("content", prompt))
@@ -1878,7 +1878,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         var lastError = "Groq nu a returnat un răspuns."
         for ((index, selectedModel) in models.withIndex()) {
             val body = JSONObject().put("model", selectedModel).put("messages", messages)
-                .put("temperature", 0.45).put("max_completion_tokens", 900)
+                .put("temperature", 0.35).put("max_completion_tokens", 400)
                 .put("reasoning_effort", "low").put("stream", false)
             val request = Request.Builder().url("https://api.groq.com/openai/v1/chat/completions")
                 .addHeader("Authorization", "Bearer " + key).addHeader("Content-Type", "application/json")
@@ -1917,7 +1917,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val webQuestion = Regex("(?i)\\b(vreme\\w*|meteo|temperatura|temperatură|grade|afară|afara|ploua|ploaie|ninsoare|prognoza|prognoză|știri|stiri|ultimele|actualitate|actualizat|actual|actuale|actuală|acum|astăzi|azi|la minut|în timp real|in timp real|live|în direct|in direct|caută|cauta|verifică|verifica|internet|online|preț|pret|curs valutar|trafic|program|disponibilitate|deschis acum|ultima oră|ultima ora)\\b").containsMatchIn(prompt)
         val systemPrompt = buildString {
             append("Ești Matei, asistent AI personal. Răspunzi exclusiv în română, natural, direct și strict la întrebarea pusă. Nu schimba subiectul. Nu pretinde că ai căutat pe internet dacă nu ai folosit efectiv browser_search. Nu inventa informații, cote, rezultate, statistici sau surse. Dacă datele lipsesc sau sursele se contrazic, spune clar.")
-            append(" Pentru răspuns vocal folosește propoziții scurte și clare, fără Markdown, tabele sau URL-uri. Începe cu răspunsul direct.")
+            append(" Răspunde vocal concis, de regulă în 2-4 propoziții. Folosește exclusiv text simplu, fără Markdown, asteriscuri, cratime decorative, titluri, liste sau URL-uri. Nu rosti numele semnelor de punctuație și nu adăuga simboluri decorative. Începe direct cu pronosticul sau răspunsul cerut.")
             if (webQuestion) append(" Pentru orice cerere de căutare, verificare sau informație actuală, folosește obligatoriu browser_search înainte de răspuns. Nu spune că nu ai acces la date în timp real dacă instrumentul de căutare a funcționat. Verifică data și ora informațiilor, preferă surse recente și credibile, compară mai multe surse când este important și precizează când a fost verificată informația. Dacă browser_search eșuează, spune clar că verificarea online nu a reușit și nu inventa date. Pentru vreme, trafic și informații dependente de locație, cere localitatea numai dacă nu o poți determina din context.")
             if (sportsQuestion) append(" Pentru întrebări despre fotbal, meciuri sau pariuri, caută obligatoriu pe web informații actuale pentru meciul exact: data și ora locală, competiția, forma recentă, absențe dacă sunt confirmate și cote 1X2 de la surse identificabile. Spune explicit sursa și momentul verificării dacă apar. Separă cota de probabilitatea implicită (100 împărțit la cotă) și explică faptul că probabilitatea implicită include marja casei; nu o numi șansă reală. Dacă poți calcula o estimare proprie, arată că este estimare și baza ei, nu certitudine. Nu garanta câștiguri și nu transforma cota într-o certitudine. Dacă nu găsești cote verificabile, spune că nu ai găsit, nu le aproxima.")
         }
@@ -2016,16 +2016,34 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         (chatBox.parent as? ScrollView)?.post { (chatBox.parent as ScrollView).fullScroll(View.FOCUS_DOWN) }
     }
 
+    // Elimină formatarea Markdown înainte ca motorul vocal să citească răspunsul.
+    private fun cleanTextForSpeech(text: String): String {
+        var clean = text
+        clean = clean.replace(Regex("\\[([^\\]]+)\\]\\([^)]*\\)"), "$1")
+        clean = clean.replace(Regex("https?://\\S+"), "")
+        clean = clean.replace(Regex("(?m)^\\s{0,3}#{1,6}\\s*"), "")
+        clean = clean.replace(Regex("(?m)^\\s*[-•>]\\s*"), "")
+        clean = clean.replace(Regex("(?m)^\\s*\\d+[.)]\\s*"), "")
+        clean = clean.replace(Regex("[*_\u0060~]"), "")
+        clean = clean.replace(Regex("[\\[\\]{}]"), "")
+        clean = clean.replace(Regex("\\s+"), " ").trim()
+        return clean
+    }
+
     private fun speak(text: String) {
         if (!voiceOutputEnabled) { if (conversationActive) scheduleListeningRestart(700); return }
         if (!ttsReady) { if (conversationActive) scheduleListeningRestart(700); return }
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "matei_reply")
+        val spoken = cleanTextForSpeech(text)
+        if (spoken.isBlank()) return
+        tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "matei_reply")
     }
 
     private fun speakQueued(text: String) {
         if (!voiceOutputEnabled) { if (conversationActive) scheduleListeningRestart(700); return }
         if (!ttsReady) { if (conversationActive) scheduleListeningRestart(700); return }
-        tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "matei_reply")
+        val spoken = cleanTextForSpeech(text)
+        if (spoken.isBlank()) return
+        tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "matei_reply")
     }
 
     private fun updateSpeakerButton() {
