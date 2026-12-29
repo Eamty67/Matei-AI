@@ -119,6 +119,7 @@ class AtenaService : Service() {
             return
         }
         standbyListening = true
+        acquireStandbyWakeLock()
         decodeExecutor = Executors.newSingleThreadExecutor()
         updateNotification("Descarc/verific motorul vocal românesc (prima pornire poate dura).")
         decodeExecutor?.execute {
@@ -334,10 +335,9 @@ class AtenaService : Service() {
 
     private fun containsWakePhrase(value: String): Boolean {
         val words = normalizeStandbySpeech(value).split(" ")
-        return words.any { word ->
-            word == "atena" || word == "athena" || word == "adena" ||
-                word.startsWith("aten") || word == "atenaa"
-        }
+        // Potrivire strictă: variantele aproximative declanșau asistentul
+        // la cuvinte obișnuite care începeau cu "aten...".
+        return words.any { word -> word == "atena" || word == "athena" }
     }
 
     private fun isDirectReadCommand(value: String): Boolean {
@@ -401,8 +401,25 @@ class AtenaService : Service() {
         }
     }
 
+    private fun acquireStandbyWakeLock() {
+        try {
+            val manager = getSystemService(POWER_SERVICE) as PowerManager
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+            wakeLock = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MateiAI:StandbyAudio").apply {
+                setReferenceCounted(false)
+                // CPU-ul rămâne activ cât timp serviciul ascultă; limita protejează bateria
+                // dacă Android oprește serviciul fără să mai livreze onDestroy().
+                acquire(6L * 60L * 60L * 1000L)
+            }
+        } catch (e: Exception) {
+            updateNotification("Ascultarea poate fi întreruptă de economisirea bateriei: ${e.message ?: "eroare WakeLock"}.")
+        }
+    }
+
     private fun stopWakeWordListening() {
         standbyListening = false
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+        wakeLock = null
         recording = false
         try { audioRecord?.stop() } catch (_: Exception) {}
         try { audioRecord?.release() } catch (_: Exception) {}
