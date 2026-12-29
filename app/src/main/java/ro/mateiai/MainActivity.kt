@@ -75,6 +75,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var conversationActive = false
     private var requestBusy = false
+    @Volatile private var bargeInDetected = false
+    @Volatile private var listeningDuringTts = false
     private var pendingStartAfterPermission = false
     private val standbyFallbackRunnable: Runnable = object : Runnable {
         override fun run() {
@@ -1355,6 +1357,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             if (!standbyMode) mainHandler.removeCallbacks(standbyRunnable)
                             // Barge-in: vocea utilizatorului are prioritate absolută față de TTS.
                             if (!standbyMode && tts?.isSpeaking == true) {
+                                bargeInDetected = true
+                                listeningDuringTts = false
                                 try { tts?.stop() } catch (_: Exception) {}
                                 status.text = "Te-am auzit. Am oprit răspunsul și te ascult…"
                             } else {
@@ -1404,6 +1408,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             if (standbyMode || !conversationActive) return
                             val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                             if (partial.isNotBlank() && tts?.isSpeaking == true) {
+                                bargeInDetected = true
+                                listeningDuringTts = false
                                 try { tts?.stop() } catch (_: Exception) {}
                                 status.text = "Te ascult. Răspunsul vocal a fost întrerupt."
                             }
@@ -2043,7 +2049,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (!ttsReady) { if (conversationActive) scheduleListeningRestart(700); return }
         val spoken = cleanTextForSpeech(text)
         if (spoken.isBlank()) return
+        bargeInDetected = false
+        listeningDuringTts = true
         tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "matei_reply")
+        // Recunoașterea rulează în paralel cu vocea. La primul rezultat parțial
+        // produs de utilizator, TTS se oprește și comanda continuă să fie captată.
+        mainHandler.postDelayed({
+            if (conversationActive && !standbyMode && listeningDuringTts && tts?.isSpeaking == true) {
+                try { startDictation() } catch (_: Exception) { listeningDuringTts = false }
+            }
+        }, 120L)
     }
 
     private fun updateSpeakerButton() {
@@ -2121,14 +2136,26 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         status.text = "😴 STANDBY • Sunt cu urechile ciulite. Spune «Atena» sau «Athena»!"
                         startStandbyWakeService()
                     } else if (utteranceId == "matei_reply" && conversationActive) runOnUiThread {
-                        // După răspuns rămânem în conversație; standby doar după inactivitate.
-                        resetStandbyTimer()
-                        scheduleListeningRestart(350)
+                        listeningDuringTts = false
+                        // Dacă utilizatorul a întrerupt răspunsul, lăsăm recunoașterea
+                        // deja activă să finalizeze comanda.
+                        if (bargeInDetected) {
+                            status.text = "Te ascult…"
+                        } else {
+                            resetStandbyTimer()
+                            scheduleListeningRestart(350)
+                        }
                     }
                 }
                 override fun onStop(utteranceId: String?, interrupted: Boolean) {
                     if (utteranceId == "matei_reply" && interrupted && conversationActive) {
-                        runOnUiThread { resetStandbyTimer(); scheduleListeningRestart(250) }
+                        runOnUiThread {
+                            listeningDuringTts = false
+                            if (!bargeInDetected) {
+                                resetStandbyTimer()
+                                scheduleListeningRestart(250)
+                            }
+                        }
                     }
                 }
                 @Deprecated("Deprecated by Android")
